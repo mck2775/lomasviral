@@ -1,0 +1,4 @@
+faster-whisper==1.2.1
+requests
+imageio-ffmpeg
+pytest
