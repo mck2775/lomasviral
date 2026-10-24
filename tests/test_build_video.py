@@ -33,3 +33,17 @@ def test_validar_rechaza_resolucion_distinta(tmp_path):
 
 def test_menos_escenas_que_bloques_reutiliza_ultima(tmp_path):
     assert len(build_video.emparejar_escenas(["a", "b", "c", "d"], [{"ruta": "x"}])) == 4
+
+
+def test_placeholder_incluye_texto_overlay(tmp_path):
+    """Sin clip, la escena debe ser color CON el texto a pantalla.
+
+    La spec prefiere texto sobre color antes que un hueco mudo: sin esto el
+    video sale como bloques de color sin nada que leer.
+    """
+    args = build_video._args_escena(
+        {"ruta": None, "texto_overlay": "Mendigar amor"}, duracion=4, indice=0,
+        salida=tmp_path / "e0.mp4",
+    )
+    assert "drawtext" in " ".join(args)
+    assert "Mendigar amor" in " ".join(args)

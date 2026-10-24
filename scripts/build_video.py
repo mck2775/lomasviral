@@ -16,6 +16,10 @@ CRF = 20
 TOLERANCIA_DURACION = 3.0
 CODIGO_VALIDACION = 4
 
+# Fuente sans con escapes para el filtro de ffmpeg. Arial existe en Windows;
+# si falta, ffmpeg cae a su fuente por defecto sin romper el render.
+_FUENTE = "C\\:/Windows/Fonts/arialbd.ttf"
+
 
 def emparejar_escenas(chunks: list[str], escenas: list[dict]) -> list[dict]:
     """Asigna una escena a cada chunk, reutilizando la última si faltan.
@@ -47,30 +51,53 @@ def validar_salida(path: Path, duracion_esperada: float | None) -> None:
             )
 
 
-def _normalizar_escena(escena: dict, duracion: float, indice: int, tmp: Path) -> Path:
-    """Convierte una escena en un clip 1080x1920 de la duración pedida.
+def _escapar_drawtext(texto: str) -> str:
+    """Escapa lo que ffmpeg interpreta dentro de drawtext."""
+    escapado = texto.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+    escapado = escapado.replace("%", "\\%").replace("\n", " ")
+    return escapado
+
+
+def _args_escena(escena: dict, duracion: float, indice: int, salida: Path) -> list[str]:
+    """Argumentos de ffmpeg que convierten una escena en un clip 1080x1920.
 
     Los placeholders (sin `ruta`) se generan como color plano con el texto
-    de overlay, para no dejar huecos negros mudos.
+    de overlay encima: un bloque de color sin nada que leer mata la retención,
+    que es justo lo que la spec prohíbe.
     """
-    salida = tmp / f"escena_{indice:03d}.mp4"
-    if escena.get("ruta"):
-        source_args = ["-i", str(escena["ruta"])]
-    else:
-        source_args = ["-f", "lavfi", "-i", f"color=c=0x101820:s={ANCHO}x{ALTO}:r={FPS}"]
-
     filtro = (
         f"scale={ANCHO}:{ALTO}:force_original_aspect_ratio=increase,"
         f"crop={ANCHO}:{ALTO},setsar=1,fps={FPS},"
         f"tpad=stop_mode=clone:stop_duration={duracion}"
     )
-    common.run_ffmpeg([
-        *source_args,
+
+    if escena.get("ruta"):
+        origen = ["-i", str(escena["ruta"])]
+    else:
+        origen = ["-f", "lavfi", "-i", f"color=c=0x101820:s={ANCHO}x{ALTO}:r={FPS}"]
+        texto = (escena.get("texto_overlay") or "").strip()
+        if texto:
+            filtro += (
+                f",drawtext=text='{_escapar_drawtext(texto)}'"
+                f":fontfile='{_FUENTE}':fontsize=96:fontcolor=white"
+                f":borderw=6:bordercolor=black"
+                f":x=(w-text_w)/2:y=(h-text_h)/2"
+                f":line_spacing=16"
+            )
+
+    return [
+        *origen,
         "-t", f"{duracion}",
         "-vf", filtro,
         "-an", "-c:v", "libx264", "-crf", str(CRF), "-pix_fmt", "yuv420p",
         "-y", str(salida),
-    ])
+    ]
+
+
+def _normalizar_escena(escena: dict, duracion: float, indice: int, tmp: Path) -> Path:
+    """Convierte una escena en un clip 1080x1920 de la duración pedida."""
+    salida = tmp / f"escena_{indice:03d}.mp4"
+    common.run_ffmpeg(_args_escena(escena, duracion, indice, salida))
     return salida
 
 
