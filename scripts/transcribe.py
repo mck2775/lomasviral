@@ -55,6 +55,16 @@ def agrupar_chunks(
     return chunks
 
 
+def duracion_hablada(chunks: list[dict]) -> float:
+    """Suma el tiempo realmente hablado, ignorando las pausas.
+
+    Se prefiere al span (último fin menos primer inicio) porque un chunk
+    alucinado al final del audio hace que el span parezca correcto mientras
+    la mayor parte de la grabación está en silencio.
+    """
+    return sum(chunk["fin"] - chunk["inicio"] for chunk in chunks)
+
+
 def verificar_duracion(duracion_audio: float, duracion_texto: float) -> str | None:
     """Devuelve un aviso si el texto transcrito no cubre el audio.
 
@@ -154,8 +164,7 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     chunks = agrupar_chunks(palabras)
-    duracion_texto = max(chunk["fin"] for chunk in chunks) - min(chunk["inicio"] for chunk in chunks)
-    aviso = verificar_duracion(duracion_audio, duracion_texto)
+    aviso = verificar_duracion(duracion_audio, duracion_hablada(chunks))
     if aviso:
         print(f"⚠️  {aviso}", file=sys.stderr)
         print("No se escriben subtítulos.", file=sys.stderr)

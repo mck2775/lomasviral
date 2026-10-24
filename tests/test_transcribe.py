@@ -31,3 +31,21 @@ def test_verificar_duracion_avisa_por_desvio():
 def test_generar_ass_contiene_dialogos():
     ass = transcribe.generar_ass([{"inicio": 0.0, "fin": 1.5, "texto": "hola"}])
     assert "[Events]" in ass and "Dialogue:" in ass and "hola" in ass
+
+
+def test_alucinacion_al_final_se_detecta():
+    """Voz al inicio y un chunk fantasma al final de un audio con silencio.
+
+    El span (último fin menos primer inicio) parece correcto; el tiempo
+    realmente hablado delata la alucinación.
+    """
+    chunks = [{"inicio": 0.0, "fin": 0.5, "texto": "hola"},
+              {"inicio": 55.0, "fin": 55.5, "texto": "subtítulos"}]
+    assert transcribe.duracion_hablada(chunks) == 1.0
+    assert transcribe.verificar_duracion(60.0, transcribe.duracion_hablada(chunks)) is not None
+
+
+def test_duracion_hablada_no_cuenta_pausas():
+    chunks = [{"inicio": 0.0, "fin": 10.0, "texto": "a"},
+              {"inicio": 20.0, "fin": 30.0, "texto": "b"}]
+    assert transcribe.duracion_hablada(chunks) == 20.0
