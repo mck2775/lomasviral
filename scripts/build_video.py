@@ -51,11 +51,44 @@ def validar_salida(path: Path, duracion_esperada: float | None) -> None:
             )
 
 
+MAX_CARACTERES_LINEA = 16
+
+
 def _escapar_drawtext(texto: str) -> str:
     """Escapa lo que ffmpeg interpreta dentro de drawtext."""
     escapado = texto.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
     escapado = escapado.replace("%", "\\%").replace("\n", " ")
     return escapado
+
+
+def _escapar_ruta_filtro(ruta: str) -> str:
+    """Escapa una ruta para usarla como valor de un filtro.
+
+    Sin esto, `ass=C:/x/subs.ass` parte el ':' como separador de filtro y
+    ffmpeg falla con "Error applying option 'original_size'".
+    """
+    return "'" + ruta.replace("\\", "/").replace(":", "\\:").replace("'", "\\'") + "'"
+
+
+def _partir_texto(texto: str, max_caracteres: int = MAX_CARACTERES_LINEA) -> list[str]:
+    """Parte el texto en líneas para que no se salga del frame.
+
+    Arial Bold 96 mide ~50 px por carácter, así que más de ~20 caracteres
+    rebasa los 1080 px de ancho; drawtext no ajusta solo.
+    """
+    palabras = texto.split()
+    lineas: list[str] = []
+    actual = ""
+    for palabra in palabras:
+        propuesta = f"{actual} {palabra}".strip()
+        if actual and len(propuesta) > max_caracteres:
+            lineas.append(actual)
+            actual = palabra
+        else:
+            actual = propuesta
+    if actual:
+        lineas.append(actual)
+    return lineas
 
 
 def _args_escena(escena: dict, duracion: float, indice: int, salida: Path) -> list[str]:
@@ -75,15 +108,19 @@ def _args_escena(escena: dict, duracion: float, indice: int, salida: Path) -> li
         origen = ["-i", str(escena["ruta"])]
     else:
         origen = ["-f", "lavfi", "-i", f"color=c=0x101820:s={ANCHO}x{ALTO}:r={FPS}"]
-        texto = (escena.get("texto_overlay") or "").strip()
-        if texto:
-            filtro += (
-                f",drawtext=text='{_escapar_drawtext(texto)}'"
-                f":fontfile='{_FUENTE}':fontsize=96:fontcolor=white"
-                f":borderw=6:bordercolor=black"
-                f":x=(w-text_w)/2:y=(h-text_h)/2"
-                f":line_spacing=16"
-            )
+
+    # El overlay se dibuja también sobre clips: si no, el texto de una escena
+    # con b-roll desaparece sin aviso.
+    texto = (escena.get("texto_overlay") or "").strip()
+    if texto:
+        lineas = "\\n".join(_partir_texto(texto))
+        filtro += (
+            f",drawtext=text='{_escapar_drawtext(lineas)}'"
+            f":fontfile='{_FUENTE}':fontsize=96:fontcolor=white"
+            f":borderw=6:bordercolor=black"
+            f":x=(w-text_w)/2:y=(h-text_h)/2"
+            f":line_spacing=16"
+        )
 
     return [
         *origen,
@@ -108,7 +145,10 @@ def construir_video(audio: Path, subs: Path | None, escenas: list[dict], salida:
     if not duracion_audio:
         raise ValueError(f"No se pudo leer la duración de {audio}")
 
-    por_escena = duracion_audio / max(len(escenas), 1)
+    if not escenas:
+        raise ValueError("No hay escenas que montar")
+
+    por_escena = duracion_audio / len(escenas)
     salida.parent.mkdir(parents=True, exist_ok=True)
 
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -132,8 +172,12 @@ def construir_video(audio: Path, subs: Path | None, escenas: list[dict], salida:
             "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
             "-shortest",
         ]
-        if subs is not None and Path(subs).is_file():
-            args += ["-vf", f"ass={Path(subs).as_posix()}"]
+        if subs is not None:
+            # Pedir subtítulos y no tenerlos no debe producir un video mudo
+            # de texto sin que nadie se entere.
+            if not Path(subs).is_file():
+                raise FileNotFoundError(f"No existe el archivo de subtítulos: {subs}")
+            args += ["-vf", f"ass={_escapar_ruta_filtro(Path(subs).as_posix())}"]
         args += ["-y", str(salida)]
         common.run_ffmpeg(args)
 

@@ -72,7 +72,10 @@ def verificar_duracion(duracion_audio: float, duracion_texto: float) -> str | No
     audio que no es la voz esperada.
     """
     if duracion_audio <= 0:
-        return None
+        return (
+            "No se pudo leer la duración del audio; no hay forma de verificar "
+            "si la transcripción cubre la grabación."
+        )
     desvio = abs(duracion_audio - duracion_texto) / duracion_audio
     if desvio <= DESVIO_MAXIMO:
         return None
@@ -83,10 +86,11 @@ def verificar_duracion(duracion_audio: float, duracion_texto: float) -> str | No
 
 
 def _timestamp(segundos: float) -> str:
-    horas = int(segundos // 3600)
-    minutos = int((segundos % 3600) // 60)
-    resto = segundos % 60
-    return f"{horas}:{minutos:02d}:{resto:05.2f}"
+    """Redondea en centésimas antes de partir, para no escribir "0:00:60.00"."""
+    total = int(round(max(segundos, 0.0) * 100))
+    horas, total = divmod(total, 360000)
+    minutos, resto = divmod(total, 6000)
+    return f"{horas}:{minutos:02d}:{resto // 100:02d}.{resto % 100:02d}"
 
 
 def generar_ass(chunks: list[dict], ancho: int = 1080, alto: int = 1920) -> str:

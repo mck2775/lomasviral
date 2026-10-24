@@ -49,3 +49,12 @@ def test_duracion_hablada_no_cuenta_pausas():
     chunks = [{"inicio": 0.0, "fin": 10.0, "texto": "a"},
               {"inicio": 20.0, "fin": 30.0, "texto": "b"}]
     assert transcribe.duracion_hablada(chunks) == 20.0
+
+
+def test_timestamp_no_produce_segundo_60():
+    assert transcribe._timestamp(59.996) == "0:01:00.00"
+    assert transcribe._timestamp(3599.999) == "1:00:00.00"
+
+
+def test_duracion_desconocida_avisa_en_vez_de_desactivarse():
+    assert transcribe.verificar_duracion(0.0, 12.0) is not None

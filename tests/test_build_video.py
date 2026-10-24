@@ -47,3 +47,42 @@ def test_placeholder_incluye_texto_overlay(tmp_path):
     )
     assert "drawtext" in " ".join(args)
     assert "Mendigar amor" in " ".join(args)
+
+
+def test_texto_largo_se_parte_en_lineas():
+    """1222 px en un frame de 1080: Arial 96 sin wrap se sale del video."""
+    lineas = build_video._partir_texto("Mendigar amor no es amor", max_caracteres=16)
+    assert len(lineas) >= 2
+    assert all(len(l) <= 16 for l in lineas)
+
+
+def test_escena_con_clip_tambien_dibuja_texto(tmp_path):
+    """Una escena con b-roll no debe perder su texto a pantalla."""
+    clip = tmp_path / "c.mp4"
+    common.run_ffmpeg(["-f", "lavfi", "-i", "color=c=red:s=1080x1920:d=2",
+                       "-c:v", "libx264", "-y", str(clip)])
+    args = build_video._args_escena({"ruta": str(clip), "texto_overlay": "Hola"},
+                                    duracion=2, indice=0, salida=tmp_path / "o.mp4")
+    assert "drawtext" in " ".join(args)
+
+
+def test_subs_ausente_es_error(tmp_path):
+    v = tmp_path / "a.mp4"
+    common.run_ffmpeg(["-f", "lavfi", "-i", "color=c=blue:s=1080x1920:d=2",
+                       "-f", "lavfi", "-i", "sine=duration=2", "-shortest",
+                       "-c:v", "libx264", "-c:a", "aac", "-y", str(v)])
+    with pytest.raises(FileNotFoundError):
+        build_video.construir_video(v, tmp_path / "no_existe.ass",
+                                    [{"ruta": None, "texto_overlay": "x"}], tmp_path / "o.mp4")
+
+
+def test_ruta_subs_absoluta_es_escapada():
+    """`ass=C:/...` rompe el filtro: el ':' parte el nombre de filtro."""
+    assert build_video._escapar_ruta_filtro("C:/x/subs.ass") == r"'C\:/x/subs.ass'"
+
+
+def test_sin_escenas_es_error(tmp_path):
+    v = tmp_path / "a.mp4"
+    common.run_ffmpeg(["-f", "lavfi", "-i", "color=c=blue:s=1080x1920:d=2", "-c:v", "libx264", "-y", str(v)])
+    with pytest.raises(ValueError):
+        build_video.construir_video(v, None, [], tmp_path / "o.mp4")
