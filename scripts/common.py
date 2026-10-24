@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import imageio_ffmpeg
@@ -19,6 +20,19 @@ _RE_STREAM = re.compile(r"Stream #\d+:\d+.*?:\s*(Video|Audio)")
 # 3-4 dígitos por lado: evita que etiquetas como "0x31637661" (codec tag)
 # se confundan con una resolución.
 _RE_RESOLUCION = re.compile(r"\b(\d{3,4})x(\d{3,4})\b")
+
+
+def configurar_salida() -> None:
+    """Fuerza UTF-8 en stdout/stderr.
+
+    La consola de Windows usa cp1252 y revienta al imprimir emojis o tildes
+    fuera de ese juego de caracteres.
+    """
+    for flujo in (sys.stdout, sys.stderr):
+        try:
+            flujo.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
 
 
 def run_ffmpeg(args: list[str], check: bool = True) -> subprocess.CompletedProcess:
