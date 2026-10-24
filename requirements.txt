@@ -1,4 +1,6 @@
 faster-whisper==1.2.1
+# av 19 quitó el argumento metadata_errors que faster-whisper 1.2.1 todavía usa.
+av<19
 requests
 imageio-ffmpeg
 pytest

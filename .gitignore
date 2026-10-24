@@ -3,6 +3,9 @@
 __pycache__/
 .superpowers/
 out/
-voz/
+voz/*.wav
+voz/*.m4a
+voz/*.mp3
+voz/*.mp4
 broll/
 build_tmp/
