@@ -31,7 +31,7 @@ nuevos más hasta `max_pendientes` (=2) pendientes de corridas anteriores.
 |---|---|---|
 | TikTok | Borrador en el inbox | Publicar a mano desde la app |
 | YouTube | Privado | Auditoría de Google para pasar a público |
-| Facebook | Público | Token de página de MCK ZONE |
+| Facebook | Público | Token de página de «Alguien que te escucha» |
 
 ### TikTok
 
@@ -54,8 +54,11 @@ pero el límite que manda hoy es el de TikTok.
 
 ### Facebook
 
-Reels en la página **MCK ZONE** (`104360577922877`). No existe página de
-«Alguien que te escucha» en Facebook; la marca solo vive en TikTok.
+Reels en la página **«Alguien que te escucha»** (id `101563571995144`,
+`facebook.com/alguienqueteescucha`). Ese id es el que `/me/accounts` devuelve con
+permisos para publicar. **MCK ZONE (`104360577922877`) era el nombre anterior de
+la misma página**: cualquier referencia a ese id en el código o en notas viejas
+está obsoleta.
 
 **El token caduca, y este es el punto frágil del sistema:**
 
@@ -65,15 +68,30 @@ Reels en la página **MCK ZONE** (`104360577922877`). No existe página de
 | Explorer, token de página | ~1 hora |
 | `/me/accounts` con token de usuario de 60 días | **sin caducidad** |
 
-Para renovarlo, en una ventana de PowerShell normal (no desde Claude Code, que
+El objetivo, por tanto, no es «renovar a menudo» sino **llegar una sola vez a un
+token de página que no caduque**. Los dos canjes que lo consiguen son:
+
+1. `GET /oauth/access_token` con `grant_type=fb_exchange_token` — token corto de
+   usuario → token de usuario de 60 días.
+2. `GET /me/accounts` con ese token → `access_token` de la página, **permanente**.
+
+Para hacerlo, en una ventana de PowerShell normal (no desde Claude Code, que
 manda a segundo plano los comandos que esperan entrada):
 
 ```powershell
 cd C:\Users\lopee\tiktok-pipeline
-powershell -ExecutionPolicy Bypass -File jobs\guardar_token_pagina.ps1
+powershell -ExecutionPolicy Bypass -File jobs\canjear_token_facebook.ps1
 ```
 
-Pide el token de **usuario** de larga duración y deriva el de página.
+Pide el **App Secret** y un token de **usuario** corto del Explorer. Antes de
+guardar nada comprueba dos cosas con `POST /{page_id}/video_reels`: que
+`debug_token` devuelva `expires_at = 0` (sin caducidad) y que la sesión de
+publicación abra. Si la caducidad no es 0, **aborta sin escribir en el scope** —
+así el job nunca vuelve a usar un token muerto.
+
+`jobs/guardar_token_pagina.ps1` es la versión corta: salta el canje 1 y solo
+deriva el token de página de uno de usuario ya largo. Sirve para repetir el paso
+2, no para conseguir la permanencia desde cero.
 
 ## Secretos
 
@@ -84,7 +102,7 @@ Scope `tiktok_pipeline`:
 | `youtube_client_id` | Cliente OAuth de Google |
 | `youtube_client_secret` | Secreto del mismo cliente (`GOCSPX-`) |
 | `youtube_refresh_token` | Refresh token (`1//`) |
-| `fb_page_id` | `104360577922877` |
+| `fb_page_id` | `101563571995144` («Alguien que te escucha») |
 | `fb_page_access_token` | Token de **página** |
 | `fb_graph_version` | `v26.0` |
 
@@ -100,7 +118,8 @@ python -I C:\Users\lopee\AppData\Local\Temp\verificar_youtube.py
 una ráfaga; se resuelve esperando. Si es sistemático, revisa que el cron no
 supere 4/día.
 
-**`start_400` en Facebook.** Token caducado. Ejecuta `guardar_token_pagina.ps1`.
+**`start_400` en Facebook.** Token caducado (código 190, subcódigo 463). Ejecuta
+`canjear_token_facebook.ps1` para obtener uno permanente desde cero.
 
 **Nombres `_v2`.** Los renders antiguos se guardaron como `<base>_v2.mp4`
 mientras `gold.guiones_usados` usa el nombre canónico. `listar_pendientes`
