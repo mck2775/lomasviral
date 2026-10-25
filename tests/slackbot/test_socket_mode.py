@@ -341,6 +341,26 @@ def test_los_tokens_salen_del_scope_si_no_estan_en_el_entorno(monkeypatch):
                                           "slack_app_token") == "xapp-s"
 
 
+def test_un_salto_de_linea_al_final_del_secreto_se_recorta(monkeypatch):
+    """Regresion real del primer despliegue: el token se cargo con `Read-Host`
+    y tuberia y arrastro un `\\r\\n`. Con el, el SDK falla con
+    `Invalid header value ... \\r\\n` y el bot no conecta nunca."""
+    from slackbot import config, socket_mode
+
+    monkeypatch.delenv("SLACK_APP_TOKEN", raising=False)
+    monkeypatch.setattr(config, "secreto", lambda cliente, clave: "xapp-s\r\n")
+    assert socket_mode._secreto_o_entorno(object(), "SLACK_APP_TOKEN",
+                                          "slack_app_token") == "xapp-s"
+
+
+def test_un_salto_de_linea_en_la_variable_de_entorno_tambien_se_recorta(monkeypatch):
+    from slackbot import socket_mode
+
+    monkeypatch.setenv("SLACK_APP_TOKEN", "  xapp-x\n")
+    assert socket_mode._secreto_o_entorno(object(), "SLACK_APP_TOKEN",
+                                          "slack_app_token") == "xapp-x"
+
+
 def test_el_entorno_gana_al_scope(monkeypatch):
     from slackbot import config, socket_mode
 

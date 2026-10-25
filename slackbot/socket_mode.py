@@ -236,12 +236,16 @@ def _secreto_o_entorno(cliente, variable, clave) -> str:
     contenedor arranca solo. El entorno sirve para depurar en local; en la App
     los tokens llegan del scope, que es donde se custodian.
     """
+    # `.strip()` no es cosmetico: un token guardado con un salto de linea al
+    # final produce `Bearer xapp-...\r\n` y el SDK revienta con
+    # `Invalid header value`. Paso de verdad en el primer despliegue: el
+    # secreto se cargo con `Read-Host` + tuberia y arrastro el `\r\n`.
     valor = os.environ.get(variable)
     if valor:
-        return valor
+        return valor.strip()
     from slackbot import config
     try:
-        return config.secreto(cliente, clave)
+        return config.secreto(cliente, clave).strip()
     except Exception as e:
         # El tipo va en el mensaje: distinguir «la clave no existe» de «al
         # service principal le falta READ» o de un fallo de red es la
