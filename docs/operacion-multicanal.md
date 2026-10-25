@@ -192,3 +192,52 @@ rechaza en la tarea exterior. Van solo en la tarea interior.
 
 Los dos módulos de `scripts/` se copian al volumen (`videos/lib/scripts/`) con
 `databricks fs cp --overwrite`; los notebooks los importan desde ahí.
+
+## Bot de Slack
+
+App de Databricks `tiktok-slack-bot` (código en `slackbot/`). Recibe un mensaje
+en lenguaje natural, lo interpreta con un LLM y lanza o consulta jobs del
+pipeline. Diseño y plan:
+[spec](superpowers/specs/2026-10-24-bot-slack-databricks-design.md) ·
+[plan](superpowers/plans/2026-10-24-bot-slack-databricks.md).
+
+### Acciones
+
+| Acción | Qué hace | Estado |
+|---|---|---|
+| `lanzar_lote` | Lanza un run del job de lotes con los parámetros indicados | Operativa |
+| `consultar_estado` | Consulta el estado de un run | Operativa |
+| `listar_pendientes` | Lista videos pendientes de subir | **No conectada**: responde «todavía no está conectada» |
+| `estado_videos` | Estado de videos por canal | **No conectada**: responde «todavía no está conectada» |
+
+`listar_pendientes` y `estado_videos` están pendientes de su consulta SQL. El
+bot las reconoce pero no devuelven datos todavía; no cuentes con ellas.
+
+### Flujo
+
+mensaje → interpretación → **tarjeta de confirmación** → botón **Ejecutar**.
+
+La tarjeta muestra los parámetros entendidos (`cantidad`, `hashtags`,
+`min_likes`...) y marca «por defecto del job» los que no se indicaron. Mientras
+no se pulse Ejecutar no se crea ningún run. Cada petición se verifica con la
+firma de Slack.
+
+**Instagram queda fuera.** Los canales soportados son los tres del pipeline
+(TikTok, YouTube, Facebook); una petición que mencione Instagram no se ejecuta.
+
+### Puesta en marcha
+
+Los ejecuta una persona, a mano. El valor de cada secreto se introduce por
+entrada estándar cuando el comando lo pide; **nunca se escribe en un archivo ni
+en la línea de comandos**.
+
+```
+databricks apps create tiktok-slack-bot --profile DEFAULT
+databricks secrets put-secret tiktok_pipeline slack_bot_token --profile DEFAULT
+databricks secrets put-secret tiktok_pipeline slack_signing_secret --profile DEFAULT
+```
+
+Claves nuevas en el scope `tiktok_pipeline`: `slack_bot_token` y
+`slack_signing_secret`. Después, la app debe aparecer en `databricks apps list`.
+La configuración de despliegue está en `slackbot/app.yaml` y
+`slackbot/requirements.txt`.
