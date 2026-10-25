@@ -4,8 +4,13 @@ import logging
 
 import pytest
 
-from slackbot.socket_mode import (_Vistos, crear_procesador,
-                                  ejecutar_con_reconexion, traducir)
+import urllib.request
+
+from slackbot.socket_mode import (_Vistos, PUERTO_POR_DEFECTO,
+                                  arrancar_servidor_salud,
+                                  crear_servidor_salud, crear_procesador,
+                                  ejecutar_con_reconexion, puerto_salud,
+                                  traducir)
 
 
 def _ev(**kw):
@@ -209,3 +214,99 @@ def test_error_de_autenticacion_no_se_reintenta(codigo):
     with pytest.raises(SystemExit):
         ejecutar_con_reconexion(c, dormir=lambda s: None)
     assert c.intentos == 1
+
+
+# --- Servidor de salud ------------------------------------------------------
+
+
+def test_puerto_salud_lee_la_variable_de_la_plataforma():
+    assert puerto_salud({"DATABRICKS_APP_PORT": "8123"}) == 8123
+
+
+def test_puerto_salud_cae_a_8000_si_no_hay_variable():
+    assert puerto_salud({}) == PUERTO_POR_DEFECTO == 8000
+
+
+def test_puerto_salud_ignora_un_valor_invalido():
+    # Sin esto, un valor basura haria que la app no enlazara nunca y la
+    # plataforma la reiniciaria en bucle.
+    assert puerto_salud({"DATABRICKS_APP_PORT": "ocho mil"}) == 8000
+
+
+def _cerrar(servidor, hilo):
+    servidor.shutdown()
+    servidor.server_close()
+    hilo.join(timeout=5)
+
+
+def test_el_servidor_de_salud_responde_200():
+    servidor, hilo = arrancar_servidor_salud(0)
+    try:
+        puerto = servidor.server_address[1]
+        with urllib.request.urlopen(f"http://127.0.0.1:{puerto}/", timeout=5) as r:
+            assert r.status == 200
+            assert r.read() == b"ok"
+    finally:
+        _cerrar(servidor, hilo)
+
+
+def test_el_servidor_de_salud_responde_a_cualquier_ruta():
+    # La plataforma sondea rutas que no controlamos: un 404 tambien contaria
+    # como caida, asi que cualquier ruta tiene que dar 200.
+    servidor, hilo = arrancar_servidor_salud(0)
+    try:
+        puerto = servidor.server_address[1]
+        with urllib.request.urlopen(
+                f"http://127.0.0.1:{puerto}/healthz?probe=1", timeout=5) as r:
+            assert r.status == 200
+    finally:
+        _cerrar(servidor, hilo)
+
+
+def test_main_arranca_el_puerto_antes_del_bucle(monkeypatch):
+    """Sin esto, borrar la llamada de `main` dejaria la app reiniciandose para
+    siempre y ningun test lo notaria."""
+    import sys
+    import types
+
+    from slackbot import socket_mode
+
+    orden = []
+
+    class _Socket:
+        def __init__(self, **kw):
+            self.socket_mode_request_listeners = []
+
+        def connect_to_new_endpoint(self):
+            pass
+
+    modulos = {
+        "databricks": types.ModuleType("databricks"),
+        "databricks.sdk": types.SimpleNamespace(WorkspaceClient=lambda: object()),
+        "slack_sdk": types.SimpleNamespace(WebClient=lambda **kw: object()),
+        "slack_sdk.socket_mode": types.SimpleNamespace(SocketModeClient=_Socket),
+    }
+    for nombre, modulo in modulos.items():
+        monkeypatch.setitem(sys.modules, nombre, modulo)
+    monkeypatch.setenv("SLACK_APP_TOKEN", "xapp-x")
+    monkeypatch.setenv("SLACK_BOT_TOKEN", "xoxb-x")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
+    monkeypatch.setattr(socket_mode, "construir_deps", lambda *a: {})
+    monkeypatch.setattr(socket_mode, "arrancar_servidor_salud",
+                        lambda puerto=None: orden.append("salud"))
+    monkeypatch.setattr(socket_mode, "ejecutar_con_reconexion",
+                        lambda socket: orden.append("bucle"))
+
+    socket_mode.main()
+
+    assert orden == ["salud", "bucle"]
+
+
+def test_arrancar_devuelve_un_hilo_daemon_vivo():
+    servidor, hilo = arrancar_servidor_salud(0)
+    try:
+        assert hilo.daemon is True
+        assert hilo.is_alive() is True
+        assert hilo.name == "salud"
+    finally:
+        _cerrar(servidor, hilo)

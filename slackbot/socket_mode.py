@@ -16,12 +16,19 @@ Secretos: los tokens solo se leen del entorno y este modulo nunca los
 registra; ante un fallo solo loguea el tipo de excepcion. El SDK de Slack, en
 cambio, loguea el mensaje de sus errores de conexion, por eso su logger se
 sube a WARNING en ``main``.
+
+Puerto: Slack ya no envia peticiones entrantes, pero una Databricks App exige
+que algo escuche en ``DATABRICKS_APP_PORT``; si nada se enlaza, la plataforma
+da la app por caida y la reinicia. ``main`` levanta ``arrancar_servidor_salud``
+en ese puerto (solo responde 200, no expone nada del bot) y el bucle del socket
+corre en el hilo principal.
 """
 
 import logging
 import os
 import threading
 import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from slackbot.cableado import construir_deps
 from slackbot.nucleo import Nucleo
@@ -160,6 +167,60 @@ def ejecutar_con_reconexion(cliente_socket, sondeo=5.0, dormir=time.sleep,
             espera = min(espera * 2, ESPERA_MAX)
 
 
+PUERTO_POR_DEFECTO = 8000
+
+
+def puerto_salud(entorno=None) -> int:
+    """Puerto que exige la plataforma: ``DATABRICKS_APP_PORT`` o 8000 en local."""
+    entorno = os.environ if entorno is None else entorno
+    crudo = entorno.get("DATABRICKS_APP_PORT", "")
+    try:
+        return int(crudo)
+    except (TypeError, ValueError):
+        return PUERTO_POR_DEFECTO
+
+
+class _ManejadorSalud(BaseHTTPRequestHandler):
+    """Responde 200 a cualquier ruta. No lee ni expone nada del bot."""
+
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(b"ok")
+
+    def do_HEAD(self):
+        self.send_response(200)
+        self.end_headers()
+
+    def log_message(self, formato, *args):
+        # El logger por defecto escribe a stderr cada sondeo de la plataforma.
+        log.debug("salud: " + formato, *args)
+
+
+def crear_servidor_salud(puerto=None) -> HTTPServer:
+    """Servidor de salud sin arrancar. El test lo levanta en un puerto efimero."""
+    return HTTPServer(("0.0.0.0", puerto_salud() if puerto is None else puerto),
+                      _ManejadorSalud)
+
+
+def arrancar_servidor_salud(puerto=None):
+    """Enlaza el puerto en un hilo daemon y devuelve ``(servidor, hilo)``.
+
+    El hilo es daemon a proposito: el proceso no debe quedarse vivo solo para
+    atender el puerto si el hilo principal termina. Devuelve el servidor para
+    que quien lo arranque pueda cerrarlo (`shutdown()`), que es lo que hace el
+    test.
+    """
+    servidor = crear_servidor_salud(puerto)
+    hilo = threading.Thread(target=servidor.serve_forever, daemon=True,
+                            name="salud")
+    hilo.start()
+    log.info("servidor de salud escuchando en el puerto %s",
+             servidor.server_address[1])
+    return servidor, hilo
+
+
 def _clave_openrouter(cliente) -> str:
     clave = os.environ.get("OPENROUTER_API_KEY")
     if clave:
@@ -184,6 +245,9 @@ def main():
     sec = {"slack_bot_token": bot_token,
            "openrouter_api_key": _clave_openrouter(cliente)}
     modelo = os.environ.get("OPENROUTER_MODEL", "anthropic/claude-sonnet-4.5")
+
+    # Antes del bucle: sin este puerto la plataforma reinicia la app cada poco.
+    arrancar_servidor_salud()
 
     nucleo = Nucleo(sec, construir_deps(cliente, sec, modelo))
     socket = SocketModeClient(app_token=app_token,
