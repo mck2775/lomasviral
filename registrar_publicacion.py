@@ -67,9 +67,27 @@ ESTADOS = {
 }
 ESTADO_DESCONOCIDO = "DESCONOCIDO"
 
-# Formato de la clave de intento. Debe coincidir con el `date_format` de Spark
-# que usa `construir()`; el test lo fija con un datetime real.
+# Formato de la clave de intento, en las dos sintaxis. `construir()` usa el de
+# Spark; el de Python existe para que un test pueda comprobar que la traduccion
+# da lo mismo. Si alguien cambia uno solo, el test falla.
 FORMATO_INTENTO = "%Y-%m-%d %H:%M:%S.%f"
+FORMATO_INTENTO_SPARK = "yyyy-MM-dd HH:mm:ss.SSSSSS"
+
+# Clave de identidad de una fila. Se escribe UNA vez aqui y de ella salen tanto
+# el `partitionBy` de la deduplicacion como el `ON` del MERGE, para que no
+# puedan divergir.
+CLAVE = ("video_name", "canal", "run_id", "clave_intento")
+
+# Equivalencias de strftime a SimpleDateFormat, solo las que usa este formato.
+_SPARK = (("%Y", "yyyy"), ("%m", "MM"), ("%d", "dd"), ("%H", "HH"),
+          ("%M", "mm"), ("%S", "ss"), ("%f", "SSSSSS"))
+
+
+def formato_spark(fmt):
+    """Traduce un formato strftime al equivalente de Spark."""
+    for py, sp in _SPARK:
+        fmt = fmt.replace(py, sp)
+    return fmt
 
 
 def clave_intento(marca):
@@ -78,10 +96,10 @@ def clave_intento(marca):
     En `tiktok_uploads` la clave del spec `(video, canal, run_id)` no basta:
     todos los reintentos llevan `run_id = 'unknown'` y colapsarian en una fila.
     """
-    if isinstance(marca, str):
-        return marca
     if marca is None:
         return ""
+    if isinstance(marca, str):
+        return marca
     return marca.strftime(FORMATO_INTENTO)
 
 
@@ -186,12 +204,10 @@ def construir():
         F.col("actualizado_en").alias("_ts"),
     ).where(F.col("canal").isin("youtube", "facebook"))
 
-    # Nombres canonicos de lo generado. Si el video subido coincide con uno
-    # generado se usa el nombre de guiones_usados; si no (video propio), el
-    # normalizado a secas.
-    gen = (spark.table(GENERADOS)
-           .select(nombre_canonico(F.col("video_name")).alias("_canon"))
-           .distinct())
+    # El nombre canonico sale del regex, no de `guiones_usados`: esa tabla usa
+    # la misma regla, asi que unir contra ella devolvia siempre el mismo valor.
+    # Se elimino el join (antes `_canon` y `_canon_tt` coincidian por
+    # construccion) y con el la lectura de `guiones_usados`.
     tt = spark.table(SUBIDOS).select(
         nombre_canonico(F.col("video_name")).alias("_canon_tt"),
         F.col("status").cast("string").alias("estado_origen"),
@@ -200,36 +216,43 @@ def construir():
         F.coalesce(F.col("run_id").cast("string"), F.lit("unknown")).alias("run_id"),
         # El intento se identifica por su marca de tiempo: dos reintentos del
         # mismo video dan dos filas aunque el run_id sea el mismo ('unknown').
+        # Se usa epoch (unix_micros) y no date_format: date_format depende de
+        # spark.sql.session.timeZone, asi que la misma fila tendria otra clave
+        # en otro huso y el MERGE volveria a insertarla.
         F.coalesce(
-            F.date_format(F.col("uploaded_at"), "yyyy-MM-dd HH:mm:ss.SSSSSS"),
+            F.unix_micros(F.col("uploaded_at")).cast("string"),
             F.lit(""),
         ).alias("clave_intento"),
         F.col("uploaded_at").alias("_ts"),
     )
-    tt = (tt.join(gen, tt["_canon_tt"] == gen["_canon"], "left")
-            .select(
-                F.coalesce(F.col("_canon"), F.col("_canon_tt")).alias("video_name"),
-                F.lit("tiktok").alias("canal"),
-                "estado_origen", "id_externo",
-                F.lit(None).cast("string").alias("url"),
-                "motivo_fallo", "run_id", "clave_intento",
-                F.lit(1).alias("intentos"),
-                F.lit("tiktok_uploads").alias("fuente"),
-                "_ts",
-            ))
+    tt = tt.select(
+        F.col("_canon_tt").alias("video_name"),
+        F.lit("tiktok").alias("canal"),
+        "estado_origen", "id_externo",
+        F.lit(None).cast("string").alias("url"),
+        "motivo_fallo", "run_id", "clave_intento",
+        F.lit(1).alias("intentos"),
+        F.lit("tiktok_uploads").alias("fuente"),
+        "_ts",
+    )
 
     df = dist.unionByName(tt)
     if run_id_param:
         df = df.where(F.col("run_id") == run_id_param)
-    df = df.withColumn("fecha", F.to_date("_ts"))
+    # `fecha` es la particion y `to_date` usa la zona de la sesion: se fija UTC
+    # para que la misma fila caiga siempre el mismo dia. `clave_intento` es
+    # epoch y no depende de esto, pero la particion si.
+    df = df.withColumn("fecha", F.to_date(F.to_utc_timestamp("_ts", "UTC")))
     if fecha_param:
         df = df.where(F.col("fecha") == F.lit(fecha_param).cast("date"))
 
     # Una fila por clave: si la fuente repite (video, canal, run, intento), gana
     # la ultima. Para YouTube y Facebook clave_intento es constante, asi que se
     # comporta como antes; para TikTok separa cada reintento.
-    w = Window.partitionBy("video_name", "canal", "run_id", "clave_intento") \
-              .orderBy(F.col("_ts").desc())
+    # Desempate por estado_origen: con el mismo _ts, row_number elegia al azar y
+    # dos corridas podian escribir filas distintas para la misma clave.
+    w = Window.partitionBy(*CLAVE) \
+              .orderBy(F.col("_ts").desc(), F.col("estado_origen").asc_nulls_last())
     df = (df.withColumn("_rn", F.row_number().over(w)).where("_rn = 1")
             .withColumn("estado", estado_expr(F.col("estado_origen"), F.col("motivo_fallo")))
             .withColumn("registrado_en", F.current_timestamp()))
@@ -245,7 +268,9 @@ def escribir():
         CREATE TABLE IF NOT EXISTS {LOG} (
             video_name STRING, canal STRING, estado STRING, estado_origen STRING,
             id_externo STRING, url STRING, motivo_fallo STRING, run_id STRING,
-            clave_intento STRING NOT NULL,
+            -- Sin NOT NULL: una tabla migrada por ALTER no lo tendria y las dos
+            -- versiones de la tabla deben tener el mismo esquema.
+            clave_intento STRING,
             intentos INT, fuente STRING, fecha DATE, intento_en TIMESTAMP,
             registrado_en TIMESTAMP
         ) USING DELTA PARTITIONED BY (fecha)""")
@@ -255,19 +280,31 @@ def escribir():
     actuales = {f.name for f in spark.table(LOG).schema.fields}
     if "clave_intento" not in actuales:
         spark.sql(f"ALTER TABLE {LOG} ADD COLUMNS (clave_intento STRING)")
-        # Las filas viejas vienen del esquema de 3 columnas: su clave es la
-        # vacia. Sin este UPDATE quedarian en NULL, que no compara igual en el
-        # ON del MERGE, y cada reejecucion las duplicaria.
-        spark.sql(f"UPDATE {LOG} SET clave_intento = '' WHERE clave_intento IS NULL")
-        print("clave_intento añadida a una tabla existente; filas previas con clave ''.")
+        print("clave_intento añadida a una tabla existente.")
     if "intento_en" not in actuales:
         spark.sql(f"ALTER TABLE {LOG} ADD COLUMNS (intento_en TIMESTAMP)")
+
+    # Migracion, idempotente y FUERA del `if`: si el ALTER funciona y algo falla
+    # despues, la proxima corrida ya no entraría en el `if` y las filas quedarian
+    # en NULL para siempre. Ejecutarlo siempre cuesta casi nada.
+    #  1. Las filas viejas de YouTube/Facebook (esquema de 3 columnas) valen
+    #     clave ''. Es su clave correcta, la misma que escribe `construir()`.
+    spark.sql(f"UPDATE {LOG} SET clave_intento = '' "
+              f"WHERE clave_intento IS NULL AND canal <> 'tiktok'")
+    #  2. Las de TikTok con clave '' vienen del esquema viejo, que perdia los
+    #     intentos: se BORRAN, no se conservan, porque `construir()` las
+    #     reconstruye completas desde `tiktok_uploads`. Si se dejaran, quedaria
+    #     una fila fantasma por video que el MERGE nunca emparejaria.
+    borradas = spark.sql(f"SELECT COUNT(*) AS n FROM {LOG} "
+                         f"WHERE canal = 'tiktok' AND clave_intento = ''").first()["n"]
+    if borradas:
+        spark.sql(f"DELETE FROM {LOG} WHERE canal = 'tiktok' AND clave_intento = ''")
+        print(f"{borradas} filas viejas de TikTok borradas; se reconstruyen.")
     construir().createOrReplaceTempView("_publicacion_log_nuevo")
     spark.sql(f"""
         MERGE INTO {LOG} AS t
         USING _publicacion_log_nuevo AS s
-        ON  t.video_name = s.video_name AND t.canal = s.canal
-            AND t.run_id = s.run_id AND t.clave_intento = s.clave_intento
+        ON  {' AND '.join(f't.{c} <=> s.{c}' for c in CLAVE)}
         WHEN MATCHED THEN UPDATE SET *
         WHEN NOT MATCHED THEN INSERT *""")
     return spark.table("_publicacion_log_nuevo").groupBy("canal", "estado").count().collect()

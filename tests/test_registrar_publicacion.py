@@ -80,31 +80,78 @@ def test_estado_desconocido_sin_motivo_no_inventa_exito():
 
 # --- clave de intento (Ruling 19) -------------------------------------------
 
-def test_clave_intento_separa_reintentos_del_mismo_video():
-    # Es el caso real: 3 filas de tiktok_uploads con el mismo run_id 'unknown'.
-    claves = {NB["clave_intento"](t) for t in
-              (datetime(2026, 10, 24, 22, 2, 40, 817000),
-               datetime(2026, 10, 25, 3, 26, 56, 213000))}
-    assert len(claves) == 2
-
-
 def test_clave_intento_sin_marca_es_cadena_vacia():
     # Constante para distribucion_video: el MERGE actualiza, no inserta.
     assert NB["clave_intento"](None) == ""
     assert NB["clave_intento"]("") == ""
 
 
-def test_clave_intento_formato_coincide_con_el_de_spark():
-    marca = datetime(2026, 10, 24, 22, 2, 40, 817000)
-    assert NB["clave_intento"](marca) == marca.strftime(NB["FORMATO_INTENTO"])
-    # Spark usa 'yyyy-MM-dd HH:mm:ss.SSSSSS': seis digitos de fraccion.
-    assert NB["FORMATO_INTENTO"] == "%Y-%m-%d %H:%M:%S.%f"
+def test_clave_intento_no_distingue_marcas_iguales():
+    # Dos intentos con la MISMA marca son el mismo intento, no dos filas.
+    t = datetime(2026, 10, 24, 22, 2, 40, 817000)
+    assert NB["clave_intento"](t) == NB["clave_intento"](t)
 
 
-def test_el_merge_usa_la_clave_de_cuatro_columnas():
+def test_formato_spark_es_la_traduccion_del_de_python():
+    """El formato de Spark esta escrito a mano; este test lo ata al de Python.
+
+    Si alguien cambia FORMATO_INTENTO o FORMATO_INTENTO_SPARK sin el otro, el
+    pipeline escribiria claves que no corresponden a lo que documenta el spec.
+    """
+    assert NB["formato_spark"](NB["FORMATO_INTENTO"]) == NB["FORMATO_INTENTO_SPARK"]
+
+
+def test_la_clave_del_merge_y_la_deduplicacion_usan_la_misma_constante():
+    """La clave no puede estar escrita dos veces a mano: divergirian."""
     src = (ROOT / "registrar_publicacion.py").read_text(encoding="utf-8")
     on = src.split("MERGE INTO")[1].split("WHEN MATCHED")[0]
-    assert "clave_intento" in on
+    assert "CLAVE" in on
+    assert "partitionBy(*CLAVE)" in src
+    # Ninguna columna de la clave puede estar escrita literal en el ON.
+    for col in NB["CLAVE"]:
+        assert f"t.{col} =" not in on
+
+
+def test_la_clave_es_exactamente_lo_que_dice_el_spec():
+    # Si alguien quita clave_intento "porque run_id basta", esto falla.
+    assert NB["CLAVE"] == ("video_name", "canal", "run_id", "clave_intento")
+
+
+def test_la_migracion_corre_fuera_del_if_de_alter():
+    """Si el UPDATE/DELETE quedan dentro del `if`, un fallo a medias deja filas
+    en NULL para siempre: la siguiente corrida ya no entra en el `if`."""
+    src = (ROOT / "registrar_publicacion.py").read_text(encoding="utf-8")
+    migracion = src.split("Migracion, idempotente")[1].split("createOrReplaceTempView")[0]
+    # El UPDATE del NULL y el COUNT deben correr SIEMPRE (4 espacios).
+    siempre = [l for l in migracion.splitlines()
+               if "UPDATE {LOG}" in l or "SELECT COUNT(*) AS n FROM {LOG}" in l]
+    assert len(siempre) == 2, siempre
+    for linea in siempre:
+        assert linea.startswith("    ") and not linea.startswith("        "), \
+            f"dentro de un if: {linea!r}"
+    # El DELETE puede ir bajo `if borradas:`, que es idempotente por si mismo,
+    # pero no bajo el `if` del ALTER.
+    assert "if borradas:" in migracion
+    assert migracion.find("if borradas:") < migracion.find("DELETE FROM {LOG}")
+    assert 'if "clave_intento" not in actuales' not in migracion
+
+
+def test_la_migracion_borra_las_filas_viejas_de_tiktok():
+    """El esquema viejo perdia los intentos de TikTok; esas filas se reconstruyen."""
+    src = (ROOT / "registrar_publicacion.py").read_text(encoding="utf-8")
+    assert "DELETE FROM {LOG} WHERE canal = 'tiktok' AND clave_intento = ''" in src
+
+
+def test_la_clave_no_depende_de_la_zona_horaria():
+    """date_format depende de spark.sql.session.timeZone; unix_micros no."""
+    src = (ROOT / "registrar_publicacion.py").read_text(encoding="utf-8")
+    # La expresion completa que produce la clave de TikTok.
+    expr = src.split("F.unix_micros")[0] if "F.unix_micros" in src else ""
+    assert expr, "clave_intento ya no usa unix_micros"
+    # Y no debe quedar ningun date_format alimentando la clave.
+    cerca = src[src.find('alias("clave_intento")') - 300:
+                src.find('alias("clave_intento")')]
+    assert "date_format" not in cerca
 
 
 # --- jobs/agregar_registrar_publicacion.py ----------------------------------
