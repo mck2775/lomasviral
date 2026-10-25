@@ -1,4 +1,0 @@
-command:
-  - "python"
-  - "-m"
-  - "slackbot.app"
