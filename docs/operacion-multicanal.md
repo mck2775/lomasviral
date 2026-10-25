@@ -214,8 +214,9 @@ Motivo del cambio: la versión anterior era una Databricks App con Flask. Una
 Databricks App exige OAuth 2.0 en todo el acceso y no admite peticiones
 anónimas; Slack envía sus POST sin credenciales de Databricks, así que el
 `url_verification` y los eventos morían en el proxy. `slackbot/app.py` (HTTP)
-sigue en el repo pero **ya no se despliega**, y `app.yaml` se eliminó. La
-autenticación del origen ya no es la firma de Slack sino el token de app.
+sigue en el repo pero **ya no se despliega**: `app.yaml` arranca
+`slackbot.socket_mode`, no `slackbot.app`. La autenticación del origen ya no es
+la firma de Slack sino el token de app.
 
 ### Acciones
 
@@ -283,8 +284,10 @@ nadie exporta nada: el contenedor arranca solo, así que en producción los
 valores llegan del scope. El entorno sirve para depurar en local.
 
 El service principal de la app necesita **READ** sobre el scope, o la lectura
-falla y el proceso sale con `falta SLACK_APP_TOKEN (ni en el entorno ni en el
-scope)` — el mensaje nombra la variable, nunca el valor.
+falla y el proceso sale con `no se pudo leer SLACK_APP_TOKEN (ni en el entorno
+ni en el scope): <TipoDeError>`. El mensaje nombra la variable y **el tipo** de
+error, nunca el valor: así se distingue «la clave no existe» de «falta READ»
+(`PermissionDenied`) sin tener que adivinar.
 
 Alta de los secretos, a mano. El valor se introduce por entrada estándar cuando
 el comando lo pide; **nunca se escribe en la línea de comandos ni en un
@@ -293,9 +296,12 @@ archivo**:
 ```
 databricks secrets put-secret tiktok_pipeline slack_app_token --profile DEFAULT
 databricks secrets put-secret tiktok_pipeline slack_bot_token --profile DEFAULT
-databricks secrets put-secret tiktok_pipeline slack_signing_secret --profile DEFAULT
 databricks secrets put-secret tiktok_pipeline openrouter_api_key --profile DEFAULT
 ```
+
+`slack_signing_secret` **no hace falta en Socket Mode**: solo lo usa
+`slackbot/firma.py`, que ya no está en el camino de entrada. Solo se necesita
+si algún día vuelve el transporte HTTP.
 
 Lectura para exportarlos en la sesión (PowerShell; el CLI devuelve el valor en
 base64):
@@ -335,9 +341,15 @@ caída. En local usa el 8000 si `DATABRICKS_APP_PORT` no existe.
 **No despliegues la raíz del repo.** Una App instala el `requirements.txt` que
 haya en la raíz del código fuente; el de este repo es el del pipeline de vídeo
 (`faster-whisper`, `imageio-ffmpeg`) y **no incluye `slack_sdk`**, así que el
-bot no arrancaría. `jobs/desplegar_bot.ps1` compone `build_bot/` con solo lo
-del bot —`app.yaml`, `slackbot/*.py` y `requirements-bot.txt` copiado como
+bot no arrancaría. `jobs/desplegar_bot.ps1` compone el paquete con solo lo del
+bot —`app.yaml`, `slackbot/*.py` y `requirements-bot.txt` copiado como
 `requirements.txt`—, lo sube y despliega.
+
+**El paquete se compone en `%TEMP%`, fuera del repo, y no es un capricho:**
+`databricks sync` respeta el `.gitignore` del repositorio que contiene el
+directorio de origen. Un `build_bot/` dentro del repo se sube **vacío** —
+`Initial Sync Complete`, cero ficheros — y `apps deploy` publicaría una app sin
+código. El script comprueba que `app.yaml` llegó antes de desplegar.
 
 Despliegue, en este orden:
 
@@ -346,10 +358,15 @@ databricks apps create tiktok-slack-bot --profile DEFAULT
 powershell -ExecutionPolicy Bypass -File jobs\desplegar_bot.ps1
 ```
 
-El service principal de la app necesita **READ** sobre el scope
-`tiktok_pipeline` y **CAN_MANAGE_RUN** sobre el job `638404369584915`. Se
-conceden en la pestaña *Permissions* de la app. Sin ellos el proceso arranca
-pero falla al leer los secretos o al lanzar runs.
+La identidad que ejecuta el proceso en la App es **siempre el service
+principal de la app** (no el usuario que despliega). Necesita:
+
+- **READ** sobre el scope `tiktok_pipeline` — sin esto no puede leer los tokens
+  y sale con `no se pudo leer … : PermissionDenied`.
+- **CAN_MANAGE_RUN** sobre el job `638404369584915` — para lanzar runs y
+  consultar su estado.
+
+Se conceden en la pestaña *Permissions* de la app.
 
 Los logs salen por stdout:
 
@@ -364,21 +381,15 @@ registra el tipo de error, nunca el token. Tras un cambio de código,
 **No despliegues dos copias** (dos apps, o una app y una máquina local): ambas
 abrirían conexión y atenderían el mismo mensaje dos veces.
 
-Para depurar sin desplegar, en local desde la raíz del repo y con las variables
-ya exportadas: `python -m slackbot.socket_mode`. El servidor de salud usa el
+Para depurar sin desplegar, en local desde la raíz del repo:
+`python -m slackbot.socket_mode`. Las variables de entorno son opcionales: lo
+que falte se lee del scope con el perfil activo. El servidor de salud usa el
 8000 cuando `DATABRICKS_APP_PORT` no existe.
 
 `requirements-bot.txt` es solo del bot; el `requirements.txt` de la raíz es del
 pipeline de video y no se mezcla.
 
-### Permisos de la identidad que ejecuta el proceso
+### `max_pendientes`
 
-La identidad con la que se autentica Databricks (usuario o service principal del
-perfil usado) necesita:
-
-- **READ** sobre el scope de secretos `tiktok_pipeline`.
-- **CAN_MANAGE_RUN** sobre el job de lotes (`638404369584915`), para lanzar
-  runs y consultar su estado.
-
-`max_pendientes`: si el lote incluye TikTok, el bot lo fija a 5 (cupo del inbox
-por 24 h) en vez de heredar el `0` del job, que significa «todos».
+Si el lote incluye TikTok, el bot lo fija a 5 (cupo del inbox por 24 h) en vez
+de heredar el `0` del job, que significa «todos».

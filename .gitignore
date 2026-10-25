@@ -9,5 +9,3 @@ voz/*.mp3
 voz/*.mp4
 broll/
 build_tmp/
-# Salida de jobs/desplegar_bot.ps1: copias que se suben a la App, no fuente.
-build_bot/

@@ -275,14 +275,23 @@ def test_main_arranca_el_puerto_antes_del_bucle(monkeypatch):
 
     class _Socket:
         def __init__(self, **kw):
+            # Regresion de la ronda 1: con auto_reconnect activo el SDK
+            # reconecta en paralelo al bucle propio, sin espera creciente.
+            assert kw.get("auto_reconnect_enabled") is False, "auto_reconnect activo"
             self.socket_mode_request_listeners = []
 
         def connect_to_new_endpoint(self):
             pass
 
+    def _cliente():
+        # Crear el WorkspaceClient es una llamada de red: tambien va detras
+        # del puerto.
+        orden.append("cliente")
+        return object()
+
     modulos = {
         "databricks": types.ModuleType("databricks"),
-        "databricks.sdk": types.SimpleNamespace(WorkspaceClient=lambda: object()),
+        "databricks.sdk": types.SimpleNamespace(WorkspaceClient=_cliente),
         "slack_sdk": types.SimpleNamespace(WebClient=lambda **kw: object()),
         "slack_sdk.socket_mode": types.SimpleNamespace(SocketModeClient=_Socket),
     }
@@ -299,7 +308,8 @@ def test_main_arranca_el_puerto_antes_del_bucle(monkeypatch):
 
     socket_mode.main()
 
-    assert orden == ["salud", "bucle"]
+    # La salud va antes que CUALQUIER llamada de red, no solo antes del bucle.
+    assert orden == ["salud", "cliente", "bucle"]
 
 
 def test_los_tokens_salen_del_scope_si_no_estan_en_el_entorno(monkeypatch):
@@ -332,10 +342,17 @@ def test_sin_entorno_ni_scope_sale_con_systemexit_sin_filtrar(monkeypatch, caplo
         raise RuntimeError("valor secreto que no debe verse")
 
     monkeypatch.setattr(config, "secreto", revienta)
-    with pytest.raises(SystemExit) as exc:
-        socket_mode._secreto_o_entorno(object(), "SLACK_APP_TOKEN", "slack_app_token")
-    assert "SLACK_APP_TOKEN" in str(exc.value)
-    assert "valor secreto" not in str(exc.value)
+    with caplog.at_level("DEBUG"):
+        with pytest.raises(SystemExit) as exc:
+            socket_mode._secreto_o_entorno(object(), "SLACK_APP_TOKEN",
+                                           "slack_app_token")
+    mensaje = str(exc.value)
+    assert "SLACK_APP_TOKEN" in mensaje
+    # El tipo se conserva: sin el, «falta la clave» y «falta READ» se ven igual.
+    assert "RuntimeError" in mensaje
+    # Pero ni el valor ni el mensaje de la excepcion salen, ni por el log.
+    assert "valor secreto" not in mensaje
+    assert "valor secreto" not in caplog.text
 
 
 def test_arrancar_devuelve_un_hilo_daemon_vivo():

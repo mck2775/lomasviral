@@ -234,8 +234,14 @@ def _secreto_o_entorno(cliente, variable, clave) -> str:
     from slackbot import config
     try:
         return config.secreto(cliente, clave)
-    except Exception:
-        raise SystemExit(f"falta {variable} (ni en el entorno ni en el scope)") from None
+    except Exception as e:
+        # El tipo va en el mensaje: distinguir «la clave no existe» de «al
+        # service principal le falta READ» o de un fallo de red es la
+        # diferencia entre dar de alta un secreto ya existente y conceder un
+        # permiso. Nunca va el valor ni el mensaje de la excepcion.
+        raise SystemExit(
+            f"no se pudo leer {variable} (ni en el entorno ni en el scope): "
+            f"{type(e).__name__}") from None
 
 
 def _clave_openrouter(cliente) -> str:
@@ -249,15 +255,17 @@ def main():
 
     logging.basicConfig(level=logging.INFO)
     logging.getLogger("slack_sdk").setLevel(logging.WARNING)
+    # PRIMERO el puerto, luego cualquier red: crear el WorkspaceClient y leer
+    # del scope son llamadas que pueden tardar o reintentarse, y la plataforma
+    # da la app por caida si el puerto sigue cerrado.
+    arrancar_servidor_salud()
+
     cliente = WorkspaceClient()
     app_token = _secreto_o_entorno(cliente, "SLACK_APP_TOKEN", "slack_app_token")
     bot_token = _secreto_o_entorno(cliente, "SLACK_BOT_TOKEN", "slack_bot_token")
     sec = {"slack_bot_token": bot_token,
            "openrouter_api_key": _clave_openrouter(cliente)}
     modelo = os.environ.get("OPENROUTER_MODEL", "anthropic/claude-sonnet-4.5")
-
-    # Antes del bucle: sin este puerto la plataforma reinicia la app cada poco.
-    arrancar_servidor_salud()
 
     nucleo = Nucleo(sec, construir_deps(cliente, sec, modelo))
     socket = SocketModeClient(app_token=app_token,
