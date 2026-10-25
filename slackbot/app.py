@@ -1,16 +1,12 @@
 """Rutas HTTP del bot de Slack: eventos (texto libre) e interacciones (botones).
 
-Todo lo que toca red entra por ``deps`` (``interpretar``, ``lanzar``,
-``leer_job``, ``consultar``, ``responder``), asi los tests no necesitan red.
+Solo cablea HTTP: verificacion de firma, parseo del cuerpo y el hilo que evita
+pasar de los 3 s de Slack. La logica vive en ``slackbot.nucleo.Nucleo``.
 Slack exige respuesta en 3 s: el trabajo va en un hilo daemon y la ruta solo
 espera un instante a que acabe.
 
-El registro de botones ya consumidos vive por instancia de app (en el cierre
-de ``crear_app``), no a nivel de modulo: no se comparte entre instancias.
-
-Ninguna orden se ejecuta sin pasar por ``validar`` y por el boton «Ejecutar».
-Los secretos solo se usan para HMAC (signing secret) y cabecera
-``Authorization``; no se registran ni viajan en URLs.
+Los secretos solo se usan para HMAC (signing secret); no se registran ni
+viajan en URLs.
 """
 
 import functools
@@ -18,69 +14,17 @@ import json
 import logging
 import threading
 import urllib.parse
-import uuid
 
 from flask import Flask, jsonify, request
 
 from slackbot import interpretar as interp
-from slackbot.acciones import agrupar_por_canal, clasificar_tiktok
 from slackbot.firma import firma_valida
-from slackbot.slack import tarjeta_confirmacion, texto_estado_videos, texto_resultado
+from slackbot.nucleo import Nucleo, enviar_slack, llamar_llm_openrouter  # noqa: F401
 
 log = logging.getLogger("slackbot")
 
 # Segundos que la ruta espera al hilo antes de contestar 200 a Slack.
 ESPERA_MAX = 2.0
-OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-INSTRUCCION = (
-    "Convierte la orden del usuario en una accion del bot de videos. "
-    "Responde solo con el JSON del esquema. Si no esta claro, accion no_entendido."
-)
-
-
-def llamar_llm_openrouter(clave, modelo, texto, esquema, post=None):
-    """Llama al LLM con salida JSON estructurada y temperatura 0."""
-    if post is None:
-        import requests
-        post = requests.post
-    r = post(
-        OPENROUTER_URL,
-        headers={"Authorization": f"Bearer {clave}"},
-        json={
-            "model": modelo,
-            "temperature": 0,
-            "messages": [{"role": "system", "content": INSTRUCCION},
-                         {"role": "user", "content": texto}],
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {"name": "orden", "strict": False, "schema": esquema},
-            },
-        },
-        timeout=30,
-    )
-    r.raise_for_status()
-    return json.loads(r.json()["choices"][0]["message"]["content"])
-
-
-def enviar_slack(token, canal, texto, bloques=None, post=None):
-    """Publica con chat.postMessage; falla si Slack contesta ``ok: false``.
-
-    Slack devuelve HTTP 200 aunque falle (bot fuera del canal, token invalido,
-    ``value`` de mas de 2000 caracteres), asi que se comprueba el campo ``ok``.
-    La excepcion lleva solo el campo ``error``, nunca el token.
-    """
-    if post is None:
-        import requests
-        post = requests.post
-    cuerpo = {"channel": canal, "text": texto}
-    if bloques:
-        cuerpo["blocks"] = bloques
-    r = post("https://slack.com/api/chat.postMessage",
-             headers={"Authorization": f"Bearer {token}"}, json=cuerpo, timeout=15)
-    r.raise_for_status()
-    datos = r.json()
-    if not datos.get("ok"):
-        raise RuntimeError(f"slack: {datos.get('error', 'desconocido')}")
 
 
 def _en_hilo(fn):
@@ -93,31 +37,6 @@ def _en_hilo(fn):
     t.start()
     t.join(ESPERA_MAX)
 
-
-def _predeterminados(leer_job) -> dict:
-    try:
-        params = leer_job()["settings"].get("parameters", [])
-    except Exception as e:  # solo el tipo: el mensaje podria traer datos
-        log.error("no se pudo leer el job para los valores por defecto: %s",
-                  type(e).__name__)
-        return None
-    return {p["name"]: p["default"] for p in params if p.get("default") is not None}
-
-
-def _texto_consulta(accion, datos, parametros=None) -> str:
-    datos = datos or {}
-    if datos.get("no_disponible"):
-        return "Esa consulta todavia no esta conectada."
-    if accion == "consultar_estado":
-        return texto_resultado(datos)
-    clasif = clasificar_tiktok(datos.get("generados", []), datos.get("subidas", []))
-    if accion == "listar_pendientes":
-        pendientes = clasif["pendientes"]
-        tope = (parametros or {}).get("max")
-        if tope:
-            pendientes = pendientes[:tope]
-        return texto_estado_videos({"pendientes": pendientes}, {})
-    return texto_estado_videos(clasif, agrupar_por_canal(datos.get("filas", [])))
 
 
 def _cuerpo_json(cuerpo: bytes, form: bool = False) -> dict | None:
@@ -136,98 +55,13 @@ def _cuerpo_json(cuerpo: bytes, form: bool = False) -> dict | None:
 def crear_app(secretos: dict, deps: dict) -> Flask:
     app = Flask(__name__)
     secreto = secretos["slack_signing_secret"]
-    usados: set[str] = set()  # identificadores de boton ya consumidos
-    candado = threading.Lock()
+    nucleo = Nucleo(secretos, deps)
 
     def autenticada(cuerpo: bytes) -> bool:
         return firma_valida(secreto,
                             request.headers.get("X-Slack-Request-Timestamp"),
                             cuerpo,
                             request.headers.get("X-Slack-Signature"))
-
-    def atender(texto, canal):
-        responder = deps["responder"]
-        try:
-            orden = deps["interpretar"](texto)
-            accion = orden.get("accion") or "no_entendido"
-            parametros = interp.validar(accion, orden.get("parametros") or {})
-        except ValueError as e:
-            responder(canal, str(e))
-            return
-        if accion == "no_entendido":
-            responder(canal, "No entendi la orden. Puedes reformularla?")
-        elif accion == "lanzar_lote":
-            valor = json.dumps({"id": uuid.uuid4().hex, "a": accion, "p": parametros})
-            pred = _predeterminados(deps["leer_job"])
-            bloques = tarjeta_confirmacion(accion, parametros, pred or {}, valor)
-            if pred is None:
-                aviso = {"type": "section", "text": {"type": "mrkdwn", "text":
-                         "No pude leer los valores por defecto del job; "
-                         "lo no mencionado usara lo que tenga el job."}}
-                bloques.insert(len(bloques) - 1, aviso)
-            responder(canal, "Confirma la accion", bloques)
-        else:
-            try:
-                datos = deps["consultar"](accion=accion, parametros=parametros)
-                texto_resp = _texto_consulta(accion, datos, parametros)
-            except Exception as e:
-                log.error("consultar fallo: %s", type(e).__name__)
-                responder(canal, "No pude hacer la consulta "
-                                 f"({type(e).__name__}). Revisa el identificador "
-                                 "de la corrida e intentalo de nuevo.")
-                return
-            responder(canal, texto_resp)
-
-    def decir(canal, texto, run_id=None):
-        try:
-            deps["responder"](canal, texto)
-        except Exception as e:
-            if run_id is not None:
-                log.error("corrida %s lanzada, pero la respuesta fallo: %s",
-                          run_id, type(e).__name__)
-            else:
-                log.error("la respuesta fallo: %s", type(e).__name__)
-
-    def ejecutar(valor, canal):
-        try:
-            carga = json.loads(valor)
-            ident = carga["id"]
-            if carga["a"] != "lanzar_lote" or not isinstance(ident, str):
-                raise ValueError
-            # Los parametros del boton se revalidan: nunca se lanza con vacios.
-            parametros = interp.validar("lanzar_lote", carga["p"])
-        except (ValueError, KeyError, TypeError):
-            decir(canal, "Esa confirmacion ya no es valida, pidemelo otra vez.")
-            return
-        # Un solo uso por boton: se consume antes de lanzar, y se queda
-        # consumido aunque lanzar falle (no sabemos si el run llego a nacer).
-        # La red (responder) va fuera del candado.
-        with candado:
-            repetido = ident in usados
-            usados.add(ident)
-        if repetido:
-            decir(canal, "Esa orden ya se ejecuto.")
-            return
-        try:
-            run = deps["lanzar"](parametros)
-        except Exception as e:
-            log.error("lanzar fallo: %s", type(e).__name__)
-            decir(canal, f"No pude lanzar el job ({type(e).__name__}).")
-            return
-        decir(canal, texto_resultado({"run_id": run.get("run_id"), "estado": "lanzado",
-                                      "run_page_url": run.get("run_page_url")}),
-              run_id=run.get("run_id"))
-
-    def cancelar(valor, canal):
-        # Cancelar consume el id igual que Ejecutar: la tarjeta queda invalida.
-        try:
-            ident = json.loads(valor)["id"]
-            if isinstance(ident, str):
-                with candado:
-                    usados.add(ident)
-        except (ValueError, KeyError, TypeError):
-            pass
-        decir(canal, "Cancelado.")
 
     @app.post("/slack/events")
     def eventos():
@@ -247,7 +81,7 @@ def crear_app(secretos: dict, deps: dict) -> Flask:
             return "", 200
         texto, canal = evento.get("text"), evento.get("channel")
         if texto:
-            _en_hilo(lambda: atender(texto, canal))
+            _en_hilo(lambda: nucleo.atender(texto, canal))
         return "", 200
 
     @app.post("/slack/interactions")
@@ -264,9 +98,9 @@ def crear_app(secretos: dict, deps: dict) -> Flask:
         canal = (datos.get("channel") or {}).get("id")
         for accion in datos.get("actions") or []:
             if accion.get("action_id") == "ejecutar":
-                _en_hilo(lambda v=accion.get("value", ""): ejecutar(v, canal))
+                _en_hilo(lambda v=accion.get("value", ""): nucleo.ejecutar(v, canal))
             elif accion.get("action_id") == "cancelar":
-                _en_hilo(lambda v=accion.get("value", ""): cancelar(v, canal))
+                _en_hilo(lambda v=accion.get("value", ""): nucleo.cancelar(v, canal))
         return "", 200
 
     return app
