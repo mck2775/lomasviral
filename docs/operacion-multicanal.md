@@ -14,6 +14,30 @@ y Facebook Reels.
 móvil de 24 h** (`spam_risk_too_many_pending_share`). A seis diarias, una de
 cada seis se perdía por construcción. Cuatro deja margen para reintentos.
 
+## Cupo del inbox: el techo real
+
+TikTok documenta en `inbox/video/init/`: «there may be at most 5 pending shares
+within any 24-hour period». El cupo cuenta **borradores pendientes**, no
+subidas: se libera cuando el dueño publica o borra desde la app.
+
+Medido el 2026-10-24 en `tiktok.bronze.tiktok_uploads`: **33 de 40 intentos**
+fueron `SKIPPED_INBOX_FULL` (82 %). La causa no era el cupo en sí, sino el lazo
+que lo rodeaba:
+
+| Defecto | Efecto | Arreglo |
+|---|---|---|
+| `allow_resubmit=true` | Desactivaba el SHA-256; el mismo archivo se reenviaba | `false` |
+| `max_retries=3` en `subir_borrador` | 3 reintentos de un error determinista | `0` |
+| `max_pendientes=2`, orden ascendente | Re-encolaba los pendientes más viejos, ya fallidos | `1`, orden descendente, excluye saltados <24 h |
+| Sin comprobación previa de cupo | 14 `init` en 4 min con cupo agotado | `scripts/cuota.py` corta antes de la red |
+
+**Para llegar a 20/día hay que salir del inbox.** El cupo de 5/24 h no se puede
+subir desde el código. La vía es Direct Post (`post/publish/video/init/`), cuya
+task `publicar_tiktok_directo` ya está en el DAG, **desactivada** hasta que la
+app «Lomasviral» pase la auditoría de Content Posting. Hoy responde
+`unaudited_client_can_only_post_to_private_accounts`.
+
+
 ## DAG
 
 ```
@@ -92,6 +116,14 @@ así el job nunca vuelve a usar un token muerto.
 `jobs/guardar_token_pagina.ps1` es la versión corta: salta el canje 1 y solo
 deriva el token de página de uno de usuario ya largo. Sirve para repetir el paso
 2, no para conseguir la permanencia desde cero.
+
+**`/me/accounts` devuelve `{"data": []}` aunque todo esté bien.** Con la Nueva
+Experiencia de Páginas, la lista puede venir vacía mientras `debug_token`
+demuestra que los cuatro scopes están concedidos sobre la página correcta. No es
+un fallo de permisos ni de rol: por eso `canjear_token_facebook.ps1` tiene un
+segundo camino que pide el `access_token` por id directo
+(`GET /{page_id}?fields=access_token`). Si ambos fallan ahí sí falta algo, casi
+siempre `business_management` por estar la página en un portafolio empresarial.
 
 ## Secretos
 
