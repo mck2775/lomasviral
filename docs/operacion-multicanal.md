@@ -258,16 +258,23 @@ Los crea una persona en la configuración de la app de Slack
    permite abrir la conexión de Socket Mode. Además, en *Socket Mode* activa
    *Enable Socket Mode*.
 2. **Token de bot (`xoxb-`)**. Se obtiene al instalar la app en el espacio de
-   trabajo. Sus scopes son los de eventos y acciones: `app_mentions:read` (y
-   los `*:history` de los canales o mensajes directos donde se le escriba) para
-   recibir mensajes, y `chat:write` para responder y publicar las tarjetas. En
-   *Event Subscriptions* suscribe `app_mention` y `message.*` (sin Request URL:
-   Socket Mode no la usa) y activa *Interactivity* para los botones. Si cambias
-   scopes, reinstala la app para que el token los incluya.
+   trabajo. Sus scopes son `app_mentions:read` (para las menciones),
+   `im:history` (para los mensajes directos) y `chat:write` (para responder y
+   publicar las tarjetas). En *Event Subscriptions* suscribe **`app_mention` y
+   `message.im`**, no `message.*`; sin Request URL, que Socket Mode no la usa.
+   Activa *Interactivity* para los botones. Si cambias scopes, reinstala la app
+   para que el token los incluya.
+
+**Por qué `message.im` y no `message.*`:** `message.channels` entrega **toda**
+la conversación de cada canal donde esté el bot, mencione o no. Cada línea de
+charla costaría una llamada al LLM y una respuesta «no te entendí» en medio de
+la conversación de otras personas. El código lo filtra igual —
+`slackbot/socket_mode.py` solo atiende un `message` si viene con
+`channel_type == "im"`—, pero suscribir de menos ahorra el tráfico y el riesgo.
 
 **Nunca va en un archivo del repo**: ni en `.env`, ni en un script, ni en la
-documentación. El proceso los lee solo del entorno y nunca los registra; ante
-un fallo loguea únicamente el tipo de excepción.
+documentación. El proceso los lee del entorno o del scope y nunca los registra;
+ante un fallo loguea únicamente el tipo de excepción.
 
 ### Dónde se guarda cada token
 

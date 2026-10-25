@@ -77,10 +77,18 @@ def traducir(tipo, payload, nucleo, vistos=None) -> None:
             evento = payload.get("event")
             if not isinstance(evento, dict):
                 return
-            if evento.get("type") not in ("app_mention", "message"):
+            clase = evento.get("type")
+            if clase not in ("app_mention", "message"):
                 return
             # Propio bot, ediciones, borrados, etc.: cualquier subtype se ignora.
             if evento.get("bot_id") or evento.get("subtype"):
+                return
+            # `app_mention` es una mencion explicita: se atiende siempre.
+            # `message` llega de TODO canal donde este el bot, mencione o no,
+            # y no queremos gastar una llamada al LLM ni responder «no te
+            # entendi» a la conversacion de otras personas. Solo se atiende
+            # si es un mensaje directo (channel_type "im").
+            if clase == "message" and evento.get("channel_type") != "im":
                 return
             texto, canal = evento.get("text"), evento.get("channel")
             if not texto or not canal:

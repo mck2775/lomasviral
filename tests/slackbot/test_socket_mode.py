@@ -30,9 +30,24 @@ def test_mencion_llama_atender_con_texto_y_canal():
     n.atender.assert_called_once_with("estado", "C1")
 
 
-def test_message_llama_atender():
-    n = _correr(_ev(type="message"))
+def test_mensaje_directo_llama_atender():
+    # En un MD no hace falta mencionar al bot: escribirle ya es dirigirse a el.
+    n = _correr(_ev(type="message", channel_type="im"))
     n.atender.assert_called_once_with("estado", "C1")
+
+
+def test_mensaje_de_canal_sin_mencion_se_ignora():
+    """Un `message` de canal llega con TODA la conversacion del canal, mencione
+    o no al bot. Sin este filtro, cada linea de charla costaba una llamada al
+    LLM y una respuesta «no te entendi» en el canal."""
+    n = _correr(_ev(type="message", text="hola equipo, mañana reunion"))
+    assert not n.method_calls
+
+
+def test_mensaje_de_canal_sin_channel_type_se_ignora():
+    # Slack no siempre manda channel_type; la ausencia no es una exencion.
+    n = _correr(_ev(type="message"))
+    assert not n.method_calls
 
 
 def test_propio_bot_y_subtype_no_llaman_nada():
@@ -43,9 +58,11 @@ def test_propio_bot_y_subtype_no_llaman_nada():
 
 
 def test_mencion_y_message_duplicados_se_atienden_una_vez():
+    # Slack puede entregar la misma mencion como app_mention y como message.
+    # En un MD las dos formas se atienden, asi que aqui se deduplican.
     v, n = _Vistos(), MagicMock()
     for tipo in ("app_mention", "message"):
-        s = _ev(type=tipo)
+        s = _ev(type=tipo, channel_type="im")
         traducir(s["type"], s["payload"], n, v)
     n.atender.assert_called_once()
 
