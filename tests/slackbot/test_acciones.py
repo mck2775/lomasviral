@@ -11,8 +11,11 @@ JOB = {
             {"name": "top_n", "default": "30"},
             {"name": "max_pendientes", "default": "0"},
         ],
+        # Las mismas tareas que el job vivo, con la subida de TikTok incluida:
+        # un fixture sin subir_borradores no puede probar el filtro de TikTok.
         "tasks": [{"task_key": k} for k in
-                  ("guiones_60s", "generar_video", "publicar_youtube", "publicar_facebook")],
+                  ("guiones_60s", "generar_video", "subir_borradores",
+                   "publicar_youtube", "publicar_facebook")],
     }
 }
 
@@ -47,9 +50,25 @@ def test_canal_presente_conserva_la_tarea():
     assert TAREAS_CANAL["facebook"] not in claves
 
 
-def test_tiktok_no_es_una_tarea_desactivable():
-    # TikTok no tiene tarea propia de publicacion: va dentro de subir_borradores.
-    assert "tiktok" not in TAREAS_CANAL
+def test_tiktok_sin_pedirlo_quita_la_subida():
+    # TikTok no tiene tarea propia de publicacion: su subida vive en
+    # subir_borradores. Dejarla correr cuando no se pidio TikTok gastaria una
+    # de las 5 subidas de la ventana de 24 h en una red que nadie pidio.
+    out = construir_lanzamiento({"cantidad": 1, "hashtags": None, "min_likes": None,
+                                 "top_n": None, "usar_apify": None,
+                                 "canales": ["facebook"]}, JOB)
+    claves = {t["task_key"] for t in out["tasks"]}
+    assert TAREAS_CANAL["tiktok"] not in claves
+    assert "listar_pendientes" not in claves  # colgaba de subir_borradores
+    assert TAREAS_CANAL["facebook"] in claves
+
+
+def test_tiktok_pedido_conserva_la_subida():
+    out = construir_lanzamiento({"cantidad": 1, "hashtags": None, "min_likes": None,
+                                 "top_n": None, "usar_apify": None,
+                                 "canales": ["tiktok"]}, JOB)
+    claves = {t["task_key"] for t in out["tasks"]}
+    assert TAREAS_CANAL["tiktok"] in claves
 
 
 # --- Casos adicionales ---
@@ -150,3 +169,31 @@ def test_lanzar_devuelve_run_id_y_url_y_solo_ejecuta_run_now():
     assert out == {"run_id": 987, "run_page_url": _Run.run_page_url}
     assert cliente.jobs.run_now_kwargs["job_id"] == JOB_LOTES
     assert cliente.jobs.run_now_kwargs["job_parameters"]["cantidad"] == "2"
+
+
+def test_lanzar_pasa_only_con_las_tareas_filtradas():
+    # Sin `only` el filtro de canales no llega a Databricks: las tareas viven
+    # en la definicion del job, no en job_parameters. Este test es el que
+    # habria cazado que una orden de solo TikTok publicara en Facebook.
+    cliente = _Cliente()
+    lanzar(cliente, _parametros(cantidad=1, canales=["tiktok"]))
+    only = cliente.jobs.run_now_kwargs["only"]
+    assert TAREAS_CANAL["youtube"] not in only
+    assert TAREAS_CANAL["facebook"] not in only
+    assert TAREAS_CANAL["tiktok"] in only
+
+
+def test_si_get_run_falla_la_corrida_no_se_reporta_como_error():
+    # La corrida ya esta lanzada: devolver un error haria que el usuario
+    # reintentara y lanzaria una segunda corrida.
+    class _JobsSinRun(_Jobs):
+        def get_run(self, run_id):
+            raise RuntimeError("timeout")
+
+    class _ClienteSinRun:
+        def __init__(self):
+            self.jobs = _JobsSinRun()
+
+    out = lanzar(_ClienteSinRun(), _parametros(cantidad=1, canales=["tiktok"]))
+    assert out["run_id"] == 987
+    assert out["run_page_url"] is None

@@ -14,9 +14,20 @@ from typing import Any
 
 JOB_LOTES = 638404369584915
 
-# Tarea del job que publica en cada canal. TikTok no aparece: su publicacion
-# va dentro de subir_borradores y no se desactiva por canal.
-TAREAS_CANAL = {"youtube": "publicar_youtube", "facebook": "publicar_facebook"}
+# Tarea del job que publica en cada canal. TikTok no tiene tarea propia de
+# publicacion: su subida vive dentro de `subir_borradores`, que es la tarea
+# que hay que sacar cuando no se pide TikTok. Dejarla siempre dentro gastaria
+# cupo del inbox (5 por ventana de 24 h) en una red que nadie pidio.
+TAREAS_CANAL = {
+    "tiktok": "subir_borradores",
+    "youtube": "publicar_youtube",
+    "facebook": "publicar_facebook",
+}
+
+# Tareas que solo tienen sentido si corre la tarea de la que cuelgan. Si se
+# quita `subir_borradores` y se deja `listar_pendientes`, esta compone una cola
+# de subida que ya nadie consume.
+TAREAS_DEPENDIENTES = {"subir_borradores": ("listar_pendientes",)}
 
 # Parametro validado -> nombre del parametro en el job. Solo se sobrescribe
 # lo que no es None.
@@ -55,6 +66,10 @@ def construir_lanzamiento(parametros: dict, job: dict) -> dict:
 
     canales = parametros["canales"]
     eliminadas = {tarea for canal, tarea in TAREAS_CANAL.items() if canal not in canales}
+    # Lo que cuelga de una tarea eliminada se va con ella: dejarlo compondria
+    # una cola que ya nadie consume.
+    for tarea in list(eliminadas):
+        eliminadas.update(TAREAS_DEPENDIENTES.get(tarea, ()))
 
     tasks: list[dict] = []
     for tarea in copy.deepcopy(ajustes["tasks"]):
@@ -83,7 +98,20 @@ def lanzar(cliente, parametros: dict) -> dict:
     """
     job = cliente.jobs.get(job_id=JOB_LOTES).as_dict()
     payload = construir_lanzamiento(parametros, job)
-    espera = cliente.jobs.run_now(job_id=JOB_LOTES, job_parameters=payload["job_parameters"])
+    espera = cliente.jobs.run_now(
+        job_id=JOB_LOTES,
+        job_parameters=payload["job_parameters"],
+        # `only` es lo unico que hace efectivo el filtro de canales: las
+        # tareas van en la definicion del job, no en `job_parameters`. Sin
+        # esto la orden «solo TikTok» publicaria tambien en YouTube y Facebook.
+        only=[t["task_key"] for t in payload["tasks"]],
+    )
     run_id = int(espera.run_id)
-    run_page_url = cliente.jobs.get_run(run_id=run_id).run_page_url
+    try:
+        run_page_url = cliente.jobs.get_run(run_id=run_id).run_page_url
+    except Exception:
+        # La corrida ya esta lanzada: si esto falla, devolver un error haria
+        # que el usuario reintentara y lanzaria una segunda corrida. Se pierde
+        # el enlace, no la corrida.
+        run_page_url = None
     return {"run_id": run_id, "run_page_url": run_page_url}
