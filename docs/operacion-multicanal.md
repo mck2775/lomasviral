@@ -195,11 +195,26 @@ Los dos módulos de `scripts/` se copian al volumen (`videos/lib/scripts/`) con
 
 ## Bot de Slack
 
-App de Databricks `tiktok-slack-bot` (código en `slackbot/`). Recibe un mensaje
-en lenguaje natural, lo interpreta con un LLM y lanza o consulta jobs del
-pipeline. Diseño y plan:
+Proceso `slackbot/socket_mode.py` (código en `slackbot/`). Recibe un mensaje en
+lenguaje natural, lo interpreta con un LLM y lanza o consulta jobs del
+pipeline. Diseño y planes:
 [spec](superpowers/specs/2026-10-24-bot-slack-databricks-design.md) ·
-[plan](superpowers/plans/2026-10-24-bot-slack-databricks.md).
+[plan original](superpowers/plans/2026-10-24-bot-slack-databricks.md) ·
+[plan de Socket Mode](superpowers/plans/2026-10-25-bot-slack-socket-mode.md).
+
+### Qué es: un proceso de conexión saliente
+
+El bot **no es una app web**. Abre una conexión WebSocket saliente hacia Slack
+(Socket Mode) y recibe por ella los eventos y los clics de botón. Por eso **no
+necesita puerto, ni URL pública, ni ingress**: basta con que la máquina pueda
+salir a internet por HTTPS.
+
+Motivo del cambio: la versión anterior era una Databricks App con Flask. Una
+Databricks App exige OAuth 2.0 en todo el acceso y no admite peticiones
+anónimas; Slack envía sus POST sin credenciales de Databricks, así que el
+`url_verification` y los eventos morían en el proxy. `slackbot/app.py` (HTTP)
+sigue en el repo pero **ya no se despliega**, y `app.yaml` se eliminó. La
+autenticación del origen ya no es la firma de Slack sino el token de app.
 
 ### Acciones
 
@@ -211,11 +226,9 @@ pipeline. Diseño y plan:
 | `estado_videos` | Estado de videos por canal | **No conectada**: responde «todavía no está conectada» |
 
 `listar_pendientes` y `estado_videos` están pendientes de su consulta SQL. El
-bot las reconoce pero no devuelven datos todavía; no cuentes con ellas. Cuando
-se conecten, `consultar` devolverá datos crudos
-(`{"generados", "subidas", "filas"}`, con `subidas` ordenado por fecha
-descendente y `canal` en cada fila) y la ruta hará el cruce con
-`clasificar_tiktok`; el contrato está en el docstring de `slackbot.app.main`.
+bot las reconoce pero no devuelven datos todavía; no cuentes con ellas. En el
+proceso de Socket Mode, `consultar` solo atiende `consultar_estado`; cualquier
+otra acción devuelve «no disponible».
 
 ### Flujo
 
@@ -223,38 +236,116 @@ mensaje → interpretación → **tarjeta de confirmación** → botón **Ejecut
 
 La tarjeta muestra los parámetros entendidos (`cantidad`, `hashtags`,
 `min_likes`...) y marca «por defecto del job» los que no se indicaron. Mientras
-no se pulse Ejecutar no se crea ningún run. Cada petición se verifica con la
-firma de Slack.
+no se pulse Ejecutar no se crea ningún run. El proceso confirma («ack») cada
+sobre antes de trabajar, ignora los mensajes del propio bot y atiende una sola
+vez una mención que llega como `app_mention` y como `message`.
+
+La idempotencia del botón vive en memoria del proceso: **un reinicio vuelve a
+habilitar tarjetas viejas**. Tras reiniciar, pulsa solo tarjetas recientes.
 
 **Instagram queda fuera.** Los canales soportados son los tres del pipeline
 (TikTok, YouTube, Facebook); una petición que mencione Instagram no se ejecuta.
 
-### Puesta en marcha
+### Tokens de Slack
 
-Los ejecuta una persona, a mano. El valor de cada secreto se introduce por
-entrada estándar cuando el comando lo pide; **nunca se escribe en un archivo ni
-en la línea de comandos**.
+Los crea una persona en la configuración de la app de Slack
+(`api.slack.com/apps`). Hacen falta dos:
+
+1. **Token de app (`xapp-`)**. En *Basic Information* > *App-Level Tokens* >
+   *Generate Token and Scopes*, con el scope **`connections:write`**. Es el que
+   permite abrir la conexión de Socket Mode. Además, en *Socket Mode* activa
+   *Enable Socket Mode*.
+2. **Token de bot (`xoxb-`)**. Se obtiene al instalar la app en el espacio de
+   trabajo. Sus scopes son los de eventos y acciones: `app_mentions:read` (y
+   los `*:history` de los canales o mensajes directos donde se le escriba) para
+   recibir mensajes, y `chat:write` para responder y publicar las tarjetas. En
+   *Event Subscriptions* suscribe `app_mention` y `message.*` (sin Request URL:
+   Socket Mode no la usa) y activa *Interactivity* para los botones. Si cambias
+   scopes, reinstala la app para que el token los incluya.
+
+**Nunca va en un archivo del repo**: ni en `.env`, ni en un script, ni en la
+documentación. El proceso los lee solo del entorno y nunca los registra; ante
+un fallo loguea únicamente el tipo de excepción.
+
+### Dónde se guarda cada token
+
+| Variable de entorno del proceso | Qué es | Custodia |
+|---|---|---|
+| `SLACK_APP_TOKEN` | Token de app `xapp-` | Scope `tiktok_pipeline`, clave `slack_app_token` |
+| `SLACK_BOT_TOKEN` | Token de bot `xoxb-` | Scope `tiktok_pipeline`, clave `slack_bot_token` |
+| `OPENROUTER_API_KEY` (opcional) | Clave del LLM | Scope `tiktok_pipeline`, clave `openrouter_api_key` |
+| `OPENROUTER_MODEL` (opcional) | Modelo; por defecto `anthropic/claude-sonnet-4.5` | No es secreto |
+
+El código **solo lee `SLACK_APP_TOKEN` y `SLACK_BOT_TOKEN` del entorno**; no los
+busca en el scope. El scope de Databricks es la custodia: quien lanza el
+proceso los lee de ahí y los exporta en la sesión, no en un archivo. Si
+`OPENROUTER_API_KEY` no está en el entorno, el proceso la lee del scope con
+`slackbot/config.py`, y esa lectura **exige que existan las tres claves
+`slack_signing_secret`, `slack_bot_token` y `openrouter_api_key`** (la firma ya
+no se usa, pero la función la sigue leyendo). Exporta `OPENROUTER_API_KEY` para
+no depender de ello.
+
+Alta de los secretos, a mano. El valor se introduce por entrada estándar cuando
+el comando lo pide; **nunca se escribe en la línea de comandos ni en un
+archivo**:
 
 ```
-databricks apps create tiktok-slack-bot --profile DEFAULT
+databricks secrets put-secret tiktok_pipeline slack_app_token --profile DEFAULT
 databricks secrets put-secret tiktok_pipeline slack_bot_token --profile DEFAULT
 databricks secrets put-secret tiktok_pipeline slack_signing_secret --profile DEFAULT
+databricks secrets put-secret tiktok_pipeline openrouter_api_key --profile DEFAULT
 ```
 
-Claves nuevas en el scope `tiktok_pipeline`: `slack_bot_token` y
-`slack_signing_secret`.
-
-`app.yaml` y `requirements.txt` están en la **raíz** del repo: `app.yaml` define
-la carpeta de código de la app y `python -m slackbot.app` necesita ver el
-paquete `slackbot/` desde ella. Despliegue:
+Lectura para exportarlos en la sesión (PowerShell; el CLI devuelve el valor en
+base64):
 
 ```
-databricks apps deploy tiktok-slack-bot --source-code-path <ruta-del-workspace-a-la-raiz-del-repo> --profile DEFAULT
+$claves = @{ SLACK_APP_TOKEN = 'slack_app_token'; SLACK_BOT_TOKEN = 'slack_bot_token'; OPENROUTER_API_KEY = 'openrouter_api_key' }
+foreach ($par in $claves.GetEnumerator()) {
+  $b64 = (databricks secrets get-secret tiktok_pipeline $par.Value --profile DEFAULT | ConvertFrom-Json).value
+  Set-Item -Path "Env:$($par.Key)" -Value ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64)))
+}
 ```
 
-Permisos para el service principal de la app: **READ** sobre el scope de
-secretos `tiktok_pipeline` y **CAN_MANAGE_RUN** sobre el job de lotes
-(`638404369584915`). Después, la app debe aparecer en `databricks apps list`.
+### Puesta en marcha
+
+**Decisión: el proceso corre fuera de Databricks**, en una máquina que se
+mantenga encendida (la del operador o un servidor propio). Razones:
+
+- No es una app de Databricks: ese transporte es justo el que se descartó, y no
+  hay `app.yaml` ni definición de despliegue.
+- Es un bucle que no termina (mantiene la conexión y reconecta con espera
+  creciente de 1 s hasta 60 s). Un job de Databricks está pensado para tareas
+  que acaban, y el repo no define ninguno para el bot.
+- El código lee los tokens de Slack del entorno, y un job no los inyecta desde
+  el scope sin configuración adicional que hoy no existe.
+
+Desde la raíz del repo, con las variables de la sección anterior ya exportadas
+y Databricks autenticado (`WorkspaceClient()` usa la autenticación por defecto
+del CLI):
+
+```
+pip install -r requirements-bot.txt
+python -m slackbot.socket_mode
+```
+
+Se ejecuta desde la **raíz** para que `slackbot/` sea importable como paquete.
+El log muestra `socket mode conectado` al abrir la conexión. Si la conexión
+cae, reintenta sola; ante un fallo solo se registra el tipo de error. Para
+detenerlo, `Ctrl+C`. No lo ejecutes en dos máquinas a la vez: ambas atenderían
+cada mensaje.
+
+`requirements-bot.txt` es solo del bot; el `requirements.txt` de la raíz es del
+pipeline de video y no se mezcla.
+
+### Permisos de la identidad que ejecuta el proceso
+
+La identidad con la que se autentica Databricks (usuario o service principal del
+perfil usado) necesita:
+
+- **READ** sobre el scope de secretos `tiktok_pipeline`.
+- **CAN_MANAGE_RUN** sobre el job de lotes (`638404369584915`), para lanzar
+  runs y consultar su estado.
 
 `max_pendientes`: si el lote incluye TikTok, el bot lo fija a 5 (cupo del inbox
 por 24 h) en vez de heredar el `0` del job, que significa «todos».
