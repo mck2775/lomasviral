@@ -392,6 +392,82 @@ def test_sin_entorno_ni_scope_sale_con_systemexit_sin_filtrar(monkeypatch, caplo
     assert "valor secreto" not in caplog.text
 
 
+def test_un_token_con_el_prefijo_correcto_pasa_intacto():
+    from slackbot.socket_mode import _validar_forma
+
+    assert _validar_forma("SLACK_APP_TOKEN", "xapp-1-abc") == "xapp-1-abc"
+    assert _validar_forma("SLACK_BOT_TOKEN", "xoxb-1-abc") == "xoxb-1-abc"
+
+
+def test_una_clave_sin_regla_de_prefijo_no_se_valida():
+    # OPENROUTER_API_KEY no tiene forma fija: no se le impone ninguna.
+    from slackbot.socket_mode import _validar_forma
+
+    assert _validar_forma("OPENROUTER_API_KEY", "sk-or-v1-x") == "sk-or-v1-x"
+
+
+@pytest.mark.parametrize("variable,valor", [
+    ("SLACK_APP_TOKEN", "xoxb-cruzado"),
+    ("SLACK_BOT_TOKEN", "xapp-cruzado"),
+    ("SLACK_APP_TOKEN", ""),
+])
+def test_un_token_con_prefijo_equivocado_falla_sin_filtrar_el_valor(
+        variable, valor, caplog):
+    """Regresion de la fuga real: con un token invalido, `slack_sdk` escribe la
+    cabecera Authorization entera en su error y el token acabo en claro en los
+    logs de la App. Si el valor mal formado no llega al SDK, no hay fuga."""
+    from slackbot.socket_mode import _validar_forma
+
+    with caplog.at_level("DEBUG"):
+        with pytest.raises(SystemExit) as exc:
+            _validar_forma(variable, valor)
+    mensaje = str(exc.value)
+    assert variable in mensaje
+    if valor:
+        assert valor not in mensaje
+        assert valor[:4] not in mensaje
+        assert valor not in caplog.text
+    else:
+        # Un token vacio no aporta ningun caracter que pueda filtrarse; se
+        # comprueba que el mensaje nombra la variable y nada mas utilizable.
+        assert "longitud 0" in mensaje
+
+
+def test_main_valida_la_forma_de_los_tokens(monkeypatch):
+    """Sin esta llamada, `_validar_forma` seria codigo muerto y la fuga seguiria
+    abierta: el SDK recibiria igualmente el valor mal formado."""
+    import sys
+    import types
+
+    from slackbot import socket_mode
+
+    visto = {}
+
+    class _Socket:
+        def __init__(self, **kw):
+            visto["app_token"] = kw["app_token"]
+            self.socket_mode_request_listeners = []
+
+    modulos = {
+        "databricks": types.ModuleType("databricks"),
+        "databricks.sdk": types.SimpleNamespace(WorkspaceClient=lambda: object()),
+        "slack_sdk": types.SimpleNamespace(WebClient=lambda **kw: object()),
+        "slack_sdk.socket_mode": types.SimpleNamespace(SocketModeClient=_Socket),
+    }
+    for nombre, modulo in modulos.items():
+        monkeypatch.setitem(sys.modules, nombre, modulo)
+    monkeypatch.setenv("SLACK_APP_TOKEN", "xoxb-equivocado")
+    monkeypatch.setenv("SLACK_BOT_TOKEN", "xoxb-x")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
+    monkeypatch.setattr(socket_mode, "construir_deps", lambda *a: {})
+    monkeypatch.setattr(socket_mode, "arrancar_servidor_salud", lambda puerto=None: None)
+    monkeypatch.setattr(socket_mode, "ejecutar_con_reconexion", lambda socket: None)
+
+    with pytest.raises(SystemExit):
+        socket_mode.main()
+    assert "app_token" not in visto  # jamas se construyo el cliente con el valor
+
+
 def test_arrancar_devuelve_un_hilo_daemon_vivo():
     servidor, hilo = arrancar_servidor_salud(0)
     try:

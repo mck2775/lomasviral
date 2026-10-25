@@ -256,6 +256,28 @@ def _secreto_o_entorno(cliente, variable, clave) -> str:
             f"{type(e).__name__}") from None
 
 
+_PREFIJOS = {"SLACK_APP_TOKEN": "xapp-", "SLACK_BOT_TOKEN": "xoxb-"}
+
+
+def _validar_forma(variable: str, valor: str) -> str:
+    """Comprueba el prefijo del token sin exponer nunca su valor.
+
+    Existe por una fuga real: con un token invalido, `slack_sdk` registra la
+    cabecera `Authorization` completa en su propio error, asi que el token
+    acabo en claro en `databricks apps logs`. Cortarlo aqui, antes de entregar
+    el valor, evita esa ruta: el error sale con el prefijo esperado y el
+    nombre de la variable, nada del valor.
+    """
+    prefijo = _PREFIJOS.get(variable)
+    if prefijo is None or valor.startswith(prefijo):
+        return valor
+    # Ni un caracter del valor: solo su longitud, que basta para distinguir
+    # «vacio» de «es otro token».
+    raise SystemExit(
+        f"{variable} no empieza por {prefijo!r} (longitud {len(valor)}): "
+        "revisa el secreto en el scope")
+
+
 def _clave_openrouter(cliente) -> str:
     return _secreto_o_entorno(cliente, "OPENROUTER_API_KEY", "openrouter_api_key")
 
@@ -273,8 +295,12 @@ def main():
     arrancar_servidor_salud()
 
     cliente = WorkspaceClient()
-    app_token = _secreto_o_entorno(cliente, "SLACK_APP_TOKEN", "slack_app_token")
-    bot_token = _secreto_o_entorno(cliente, "SLACK_BOT_TOKEN", "slack_bot_token")
+    app_token = _validar_forma(
+        "SLACK_APP_TOKEN",
+        _secreto_o_entorno(cliente, "SLACK_APP_TOKEN", "slack_app_token"))
+    bot_token = _validar_forma(
+        "SLACK_BOT_TOKEN",
+        _secreto_o_entorno(cliente, "SLACK_BOT_TOKEN", "slack_bot_token"))
     sec = {"slack_bot_token": bot_token,
            "openrouter_api_key": _clave_openrouter(cliente)}
     modelo = os.environ.get("OPENROUTER_MODEL", "anthropic/claude-sonnet-4.5")
