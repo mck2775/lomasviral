@@ -1,5 +1,7 @@
-# Dependencias del bot de Slack en Socket Mode (proceso, sin puerto).
+# Dependencias del bot de Slack en Socket Mode. Se copia como
+# `requirements.txt` del paquete que despliega jobs/desplegar_bot.ps1.
 # El requirements.txt de la raiz es del pipeline de video: no se mezcla.
+# No lleva flask: `slackbot.socket_mode` no importa `slackbot.app`.
 slack_sdk>=3.33,<4
 requests>=2.31,<3
-databricks-sdk<1
+databricks-sdk>=0.30,<1
