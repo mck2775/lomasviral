@@ -4,27 +4,35 @@ Abre una conexion saliente (sin puerto ni peticiones entrantes) y traduce cada
 sobre a llamadas del ``Nucleo``. La logica vive en ``slackbot.nucleo``.
 
 Hilos: ``SocketModeClient`` ya entrega cada sobre en un hilo de su propio
-pool, asi que ``procesar`` trabaja directamente en ese hilo, sin hilo extra.
-El ack se envia antes de trabajar (Slack exige ack rapido).
+pool, asi que el procesador trabaja directamente en ese hilo, sin hilo extra.
+El ack se envia a mano antes de trabajar (el SDK no hace auto-ack; eso es Bolt).
 
-Los tokens solo se leen del entorno y nunca se registran: ante un fallo solo
-se loguea el tipo de excepcion.
+Reconexion: el SDK se crea con ``auto_reconnect_enabled=False`` y la
+reconexion la gobierna ``ejecutar_con_reconexion``, que pide URL nueva y mide
+el exito con ``is_connected()`` (``connect()`` del SDK no lanza ante un fallo
+de red).
+
+Secretos: los tokens solo se leen del entorno y este modulo nunca los
+registra; ante un fallo solo loguea el tipo de excepcion. El SDK de Slack, en
+cambio, loguea el mensaje de sus errores de conexion, por eso su logger se
+sube a WARNING en ``main``.
 """
 
-import functools
 import logging
 import os
 import threading
 import time
 
-from slackbot import interpretar as interp
-from slackbot.nucleo import Nucleo, enviar_slack, llamar_llm_openrouter
+from slackbot.cableado import construir_deps
+from slackbot.nucleo import Nucleo
 
 log = logging.getLogger("slackbot")
 
 ESPERA_INICIAL = 1.0
 ESPERA_MAX = 60.0
 _VISTOS_MAX = 500
+# Errores de autenticacion: reintentar no sirve.
+_ERRORES_FATALES = ("invalid_auth", "not_allowed_token_type")
 
 
 class _Vistos:
@@ -46,6 +54,13 @@ class _Vistos:
             return True
 
 
+def _seguro(fn, *args):
+    try:
+        fn(*args)
+    except Exception as e:  # nunca el mensaje: podria arrastrar datos sensibles
+        log.error("fallo al procesar sobre: %s", type(e).__name__)
+
+
 def traducir(tipo, payload, nucleo, vistos=None) -> None:
     """Despacha un sobre al Nucleo. Nunca lanza: lo malformado se descarta."""
     try:
@@ -63,65 +78,38 @@ def traducir(tipo, payload, nucleo, vistos=None) -> None:
             texto, canal = evento.get("text"), evento.get("channel")
             if not texto or not canal:
                 return
-            if vistos is not None and not vistos.nuevo((canal, evento.get("ts"))):
+            ts = evento.get("ts")
+            # Sin ts no se deduplica: (canal, None) bloquearia el canal entero.
+            if vistos is not None and ts is not None and not vistos.nuevo((canal, ts)):
                 return
-            nucleo.atender(texto, canal)
+            _seguro(nucleo.atender, texto, canal)
         elif tipo == "interactive":
             if payload.get("type") != "block_actions":
                 return
-            canal = (payload.get("channel") or {}).get("id")
-            for accion in payload.get("actions") or []:
+            canal = ((payload.get("channel") or {}).get("id")
+                     or (payload.get("container") or {}).get("channel_id"))
+            if not canal:
+                return  # sin canal no se puede responder: lanzar seria invisible
+            acciones = payload.get("actions")
+            if not isinstance(acciones, list):
+                return
+            for accion in acciones:
                 if not isinstance(accion, dict):
                     continue
                 valor = accion.get("value", "")
                 if accion.get("action_id") == "ejecutar":
-                    nucleo.ejecutar(valor, canal)
+                    _seguro(nucleo.ejecutar, valor, canal)
                 elif accion.get("action_id") == "cancelar":
-                    nucleo.cancelar(valor, canal)
-    except Exception as e:  # nunca el mensaje: podria arrastrar datos sensibles
-        log.error("fallo al procesar sobre: %s", type(e).__name__)
+                    _seguro(nucleo.cancelar, valor, canal)
+    except Exception as e:
+        log.error("sobre malformado: %s", type(e).__name__)
 
 
-def construir_deps(cliente, sec, modelo) -> dict:
-    """Mismo cableado de produccion que ``slackbot.app.main``."""
-    from slackbot.acciones import JOB_LOTES, lanzar
-
-    def llm(texto, esquema):
-        return llamar_llm_openrouter(sec["openrouter_api_key"], modelo, texto, esquema)
-
-    def responder(canal, texto, bloques=None):
-        enviar_slack(sec["slack_bot_token"], canal, texto, bloques)
-
-    def consultar(accion, parametros):
-        if accion != "consultar_estado":
-            return {"no_disponible": True}
-        run_id = parametros.get("run_id")
-        if run_id is None:
-            ultima = next(iter(cliente.jobs.list_runs(job_id=JOB_LOTES, limit=1)), None)
-            if ultima is None:
-                return {"run_id": None, "estado": "sin corridas"}
-            run_id = ultima.run_id
-        run = cliente.jobs.get_run(run_id=int(run_id))
-        estado = run.state.result_state or run.state.life_cycle_state
-        fallidas = [t.task_key for t in (run.tasks or [])
-                    if t.state and t.state.result_state
-                    and str(t.state.result_state.value) == "FAILED"]
-        return {"run_id": run.run_id, "estado": getattr(estado, "value", estado),
-                "tareas_fallidas": fallidas, "run_page_url": run.run_page_url}
-
-    return {
-        "interpretar": lambda texto: interp.interpretar(texto, llm),
-        "lanzar": functools.partial(lanzar, cliente),
-        "leer_job": lambda: cliente.jobs.get(job_id=JOB_LOTES).as_dict(),
-        "consultar": consultar,
-        "responder": responder,
-    }
-
-
-def _escuchar(cliente_socket, nucleo):
+def crear_procesador(nucleo, vistos=None):
+    """Listener para ``SocketModeClient``: ack primero, luego el Nucleo."""
     from slack_sdk.socket_mode.response import SocketModeResponse
 
-    vistos = _Vistos()
+    vistos = vistos if vistos is not None else _Vistos()
 
     def procesar(client, req):
         try:
@@ -131,24 +119,56 @@ def _escuchar(cliente_socket, nucleo):
             log.error("fallo al hacer ack: %s", type(e).__name__)
         traducir(req.type, req.payload, nucleo, vistos)
 
-    cliente_socket.socket_mode_request_listeners.append(procesar)
+    return procesar
+
+
+def _es_fatal(e) -> bool:
+    try:
+        return e.response["error"] in _ERRORES_FATALES
+    except Exception:
+        return False
 
 
 def ejecutar_con_reconexion(cliente_socket, sondeo=5.0, dormir=time.sleep,
                             seguir=lambda: True):
-    """Mantiene la conexion: si cae, reintenta con espera creciente."""
+    """Mantiene la conexion; si cae, reintenta con espera creciente.
+
+    Pide URL nueva en cada intento y mide el exito con ``is_connected()``.
+    Con ``invalid_auth`` / ``not_allowed_token_type`` lanza ``SystemExit``.
+    """
     espera = ESPERA_INICIAL
     while seguir():
-        try:
-            if not cliente_socket.is_connected():
-                cliente_socket.connect()
-                espera = ESPERA_INICIAL
-                log.info("socket mode conectado")
+        if cliente_socket.is_connected():
+            espera = ESPERA_INICIAL
             dormir(sondeo)
+            continue
+        try:
+            cliente_socket.connect_to_new_endpoint()
         except Exception as e:  # solo el tipo: nada de tokens
-            log.error("socket caido (%s); reintento en %.0fs", type(e).__name__, espera)
+            if _es_fatal(e):
+                log.error("autenticacion rechazada por Slack (%s): no se reintenta",
+                          type(e).__name__)
+                raise SystemExit(1)
+            log.error("fallo al conectar (%s)", type(e).__name__)
+        if cliente_socket.is_connected():
+            log.info("socket mode conectado")
+            espera = ESPERA_INICIAL
+            dormir(sondeo)
+        else:
+            log.error("socket sin conexion; reintento en %.0fs", espera)
             dormir(espera)
             espera = min(espera * 2, ESPERA_MAX)
+
+
+def _clave_openrouter(cliente) -> str:
+    clave = os.environ.get("OPENROUTER_API_KEY")
+    if clave:
+        return clave
+    from slackbot import config
+    try:
+        return config.secreto(cliente, "openrouter_api_key")
+    except Exception:
+        raise SystemExit("falta OPENROUTER_API_KEY (ni en el entorno ni en el scope)") from None
 
 
 def main():
@@ -156,19 +176,20 @@ def main():
     from slack_sdk import WebClient
     from slack_sdk.socket_mode import SocketModeClient
 
-    from slackbot import config
-
     logging.basicConfig(level=logging.INFO)
+    logging.getLogger("slack_sdk").setLevel(logging.WARNING)
     app_token = os.environ["SLACK_APP_TOKEN"]
     bot_token = os.environ["SLACK_BOT_TOKEN"]
     cliente = WorkspaceClient()
-    clave = os.environ.get("OPENROUTER_API_KEY") or config.secretos(cliente)["openrouter_api_key"]
-    sec = {"slack_bot_token": bot_token, "openrouter_api_key": clave}
+    sec = {"slack_bot_token": bot_token,
+           "openrouter_api_key": _clave_openrouter(cliente)}
     modelo = os.environ.get("OPENROUTER_MODEL", "anthropic/claude-sonnet-4.5")
 
     nucleo = Nucleo(sec, construir_deps(cliente, sec, modelo))
-    socket = SocketModeClient(app_token=app_token, web_client=WebClient(token=bot_token))
-    _escuchar(socket, nucleo)
+    socket = SocketModeClient(app_token=app_token,
+                              web_client=WebClient(token=bot_token),
+                              auto_reconnect_enabled=False)
+    socket.socket_mode_request_listeners.append(crear_procesador(nucleo))
     ejecutar_con_reconexion(socket)
 
 

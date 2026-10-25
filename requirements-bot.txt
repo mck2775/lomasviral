@@ -1,5 +1,5 @@
 # Dependencias del bot de Slack en Socket Mode (proceso, sin puerto).
 # El requirements.txt de la raiz es del pipeline de video: no se mezcla.
-slack_sdk>=3.33
-requests
-databricks-sdk
+slack_sdk>=3.33,<4
+requests>=2.31,<3
+databricks-sdk<1
