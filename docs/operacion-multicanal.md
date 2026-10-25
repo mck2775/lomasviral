@@ -224,13 +224,23 @@ la firma de Slack sino el token de app.
 |---|---|---|
 | `lanzar_lote` | Lanza un run del job de lotes con los parámetros indicados | Operativa |
 | `consultar_estado` | Consulta el estado de un run | Operativa |
-| `listar_pendientes` | Lista videos pendientes de subir | **No conectada**: responde «todavía no está conectada» |
-| `estado_videos` | Estado de videos por canal | **No conectada**: responde «todavía no está conectada» |
+| `listar_pendientes` | Lista videos pendientes de subir | Operativa |
+| `estado_videos` | Estado de videos por canal | Operativa |
 
-`listar_pendientes` y `estado_videos` están pendientes de su consulta SQL. El
-bot las reconoce pero no devuelven datos todavía; no cuentes con ellas. En el
-proceso de Socket Mode, `consultar` solo atiende `consultar_estado`; cualquier
-otra acción devuelve «no disponible».
+Las dos leen con `statement_execution` a través de `slackbot/consultas.py`:
+
+| Acción | Tablas |
+|---|---|
+| `listar_pendientes` | `gold.guiones_usados` menos `bronze.tiktok_uploads` |
+| `estado_videos` | las mismas, más `bronze.distribucion_video` (YouTube/Facebook) |
+
+`guiones_usados` **no tiene columna `canal`**: filtrar por canal ahí rompería la
+consulta, así que el filtro `canal` solo se aplica a `distribucion_video`. Si
+pides `estado_videos` de un solo canal, el bloque de TikTok sigue saliendo
+completo; solo se recorta la parte por canal.
+
+El warehouse se toma de la variable `SQL_WAREHOUSE_ID` y, si no está, del
+primero visible para el service principal. El tope es de 500 filas por consulta.
 
 ### Flujo
 
@@ -372,6 +382,11 @@ principal de la app** (no el usuario que despliega). Necesita:
   y sale con `no se pudo leer … : PermissionDenied`.
 - **CAN_MANAGE_RUN** sobre el job `638404369584915` — para lanzar runs y
   consultar su estado.
+- **CAN_USE** sobre el SQL warehouse — `listar_pendientes` y `estado_videos`
+  ejecutan SQL con `statement_execution`. Sin esto responden
+  `No pude hacer la consulta (RuntimeError)`.
+- **SELECT** sobre `tiktok.gold.guiones_usados`, `tiktok.bronze.tiktok_uploads`
+  y `tiktok.bronze.distribucion_video`. Se concede en el catálogo, no en la app.
 
 Se conceden en la pestaña *Permissions* de la app.
 

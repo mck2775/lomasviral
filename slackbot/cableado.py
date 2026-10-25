@@ -3,6 +3,7 @@
 
 import functools
 
+from slackbot import consultas
 from slackbot import interpretar as interp
 from slackbot.nucleo import enviar_slack, llamar_llm_openrouter
 
@@ -19,7 +20,9 @@ def construir_deps(cliente, sec, modelo) -> dict:
 
     def consultar(accion, parametros):
         if accion != "consultar_estado":
-            return {"no_disponible": True}
+            # listar_pendientes y estado_videos leen las tablas del pipeline.
+            # Devuelven datos crudos; quien los interpreta es texto_consulta.
+            return consultas.consultar_datos(cliente, accion, parametros)
         run_id = parametros.get("run_id")
         if run_id is None:
             # list_runs pagina: solo se toma el primero, sin materializar.
