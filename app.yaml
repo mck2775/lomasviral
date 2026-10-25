@@ -1,0 +1,12 @@
+# Databricks App del bot de Slack (Socket Mode).
+#
+# El bot no recibe peticiones de Slack: abre una conexion saliente. Aun asi la
+# plataforma exige que el proceso escuche en DATABRICKS_APP_PORT, y de eso se
+# encarga `slackbot/socket_mode.py` (servidor de salud en un hilo daemon).
+#
+# Los tokens NO van aqui: se leen del entorno, que la App rellena desde la
+# configuracion de la app (no desde este archivo, que se versiona).
+command:
+  - "python"
+  - "-m"
+  - "slackbot.socket_mode"

@@ -221,15 +221,25 @@ def arrancar_servidor_salud(puerto=None):
     return servidor, hilo
 
 
-def _clave_openrouter(cliente) -> str:
-    clave = os.environ.get("OPENROUTER_API_KEY")
-    if clave:
-        return clave
+def _secreto_o_entorno(cliente, variable, clave) -> str:
+    """Valor de la variable de entorno; si falta, se lee del scope.
+
+    Dentro de una Databricks App no hay una sesion donde nadie exporte nada: el
+    contenedor arranca solo. El entorno sirve para depurar en local; en la App
+    los tokens llegan del scope, que es donde se custodian.
+    """
+    valor = os.environ.get(variable)
+    if valor:
+        return valor
     from slackbot import config
     try:
-        return config.secreto(cliente, "openrouter_api_key")
+        return config.secreto(cliente, clave)
     except Exception:
-        raise SystemExit("falta OPENROUTER_API_KEY (ni en el entorno ni en el scope)") from None
+        raise SystemExit(f"falta {variable} (ni en el entorno ni en el scope)") from None
+
+
+def _clave_openrouter(cliente) -> str:
+    return _secreto_o_entorno(cliente, "OPENROUTER_API_KEY", "openrouter_api_key")
 
 
 def main():
@@ -239,9 +249,9 @@ def main():
 
     logging.basicConfig(level=logging.INFO)
     logging.getLogger("slack_sdk").setLevel(logging.WARNING)
-    app_token = os.environ["SLACK_APP_TOKEN"]
-    bot_token = os.environ["SLACK_BOT_TOKEN"]
     cliente = WorkspaceClient()
+    app_token = _secreto_o_entorno(cliente, "SLACK_APP_TOKEN", "slack_app_token")
+    bot_token = _secreto_o_entorno(cliente, "SLACK_BOT_TOKEN", "slack_bot_token")
     sec = {"slack_bot_token": bot_token,
            "openrouter_api_key": _clave_openrouter(cliente)}
     modelo = os.environ.get("OPENROUTER_MODEL", "anthropic/claude-sonnet-4.5")

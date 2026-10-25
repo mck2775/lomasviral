@@ -206,8 +206,9 @@ pipeline. Diseño y planes:
 
 El bot **no es una app web**. Abre una conexión WebSocket saliente hacia Slack
 (Socket Mode) y recibe por ella los eventos y los clics de botón. Por eso **no
-necesita puerto, ni URL pública, ni ingress**: basta con que la máquina pueda
-salir a internet por HTTPS.
+necesita URL pública ni ingress**: basta con que la máquina pueda salir a
+internet por HTTPS. El puerto solo hace falta para que la plataforma no dé la
+app por caída (ver «Puesta en marcha»).
 
 Motivo del cambio: la versión anterior era una Databricks App con Flask. Una
 Databricks App exige OAuth 2.0 en todo el acceso y no admite peticiones
@@ -276,14 +277,14 @@ un fallo loguea únicamente el tipo de excepción.
 | `OPENROUTER_API_KEY` (opcional) | Clave del LLM | Scope `tiktok_pipeline`, clave `openrouter_api_key` |
 | `OPENROUTER_MODEL` (opcional) | Modelo; por defecto `anthropic/claude-sonnet-4.5` | No es secreto |
 
-El código **solo lee `SLACK_APP_TOKEN` y `SLACK_BOT_TOKEN` del entorno**; no los
-busca en el scope. El scope de Databricks es la custodia: quien lanza el
-proceso los lee de ahí y los exporta en la sesión, no en un archivo. Si
-`OPENROUTER_API_KEY` no está en el entorno, el proceso la lee del scope con
-`slackbot/config.py`, y esa lectura **exige que existan las tres claves
-`slack_signing_secret`, `slack_bot_token` y `openrouter_api_key`** (la firma ya
-no se usa, pero la función la sigue leyendo). Exporta `OPENROUTER_API_KEY` para
-no depender de ello.
+Para cada una de las tres, **el código mira primero la variable de entorno y,
+si no está, la lee del scope** (`_secreto_o_entorno`). En una Databricks App
+nadie exporta nada: el contenedor arranca solo, así que en producción los
+valores llegan del scope. El entorno sirve para depurar en local.
+
+El service principal de la app necesita **READ** sobre el scope, o la lectura
+falla y el proceso sale con `falta SLACK_APP_TOKEN (ni en el entorno ni en el
+scope)` — el mensaje nombra la variable, nunca el valor.
 
 Alta de los secretos, a mano. El valor se introduce por entrada estándar cuando
 el comando lo pide; **nunca se escribe en la línea de comandos ni en un
@@ -309,31 +310,63 @@ foreach ($par in $claves.GetEnumerator()) {
 
 ### Puesta en marcha
 
-**Decisión: el proceso corre fuera de Databricks**, en una máquina que se
-mantenga encendida (la del operador o un servidor propio). Razones:
+**Decisión: el proceso corre en una Databricks App**, la misma que ya existía.
+Cambiar el transporte no cambia dónde vive.
 
-- No es una app de Databricks: ese transporte es justo el que se descartó, y no
-  hay `app.yaml` ni definición de despliegue.
-- Es un bucle que no termina (mantiene la conexión y reconecta con espera
-  creciente de 1 s hasta 60 s). Un job de Databricks está pensado para tareas
-  que acaban, y el repo no define ninguno para el bot.
-- El código lee los tokens de Slack del entorno, y un job no los inyecta desde
-  el scope sin configuración adicional que hoy no existe.
+Por qué una App y no un job: es un bucle que no termina (mantiene la conexión y
+reconecta con espera creciente de 1 s hasta 60 s). Un job está hecho para tareas
+que acaban, y mataría el proceso al terminar la tarea. Una App mantiene un
+contenedor vivo mientras la app esté en marcha, que es lo que hace falta.
 
-Desde la raíz del repo, con las variables de la sección anterior ya exportadas
-y Databricks autenticado (`WorkspaceClient()` usa la autenticación por defecto
-del CLI):
+Por qué la App sirve aunque no admita peticiones anónimas: Slack ya no envía
+peticiones entrantes. La conexión la abre el bot hacia fuera (Socket Mode), y
+eso es tráfico saliente normal, que la App permite.
+
+**El único requisito que impone la plataforma:** una App *debe* escuchar en
+`DATABRICKS_APP_PORT`. Si nada se enlaza a ese puerto, la plataforma da la app
+por caída y la reinicia. Por eso `slackbot/socket_mode.py` no es solo el bucle:
+`main()` levanta un servidor de salud mínimo en ese puerto, en un hilo daemon,
+y el bucle del socket corre en el hilo principal. Ese servidor no expone nada
+del bot; responde **200 a cualquier ruta**, porque un 404 también cuenta como
+caída. En local usa el 8000 si `DATABRICKS_APP_PORT` no existe.
+
+`app.yaml` fija el comando de arranque (`python -m slackbot.socket_mode`).
+
+**No despliegues la raíz del repo.** Una App instala el `requirements.txt` que
+haya en la raíz del código fuente; el de este repo es el del pipeline de vídeo
+(`faster-whisper`, `imageio-ffmpeg`) y **no incluye `slack_sdk`**, así que el
+bot no arrancaría. `jobs/desplegar_bot.ps1` compone `build_bot/` con solo lo
+del bot —`app.yaml`, `slackbot/*.py` y `requirements-bot.txt` copiado como
+`requirements.txt`—, lo sube y despliega.
+
+Despliegue, en este orden:
 
 ```
-pip install -r requirements-bot.txt
-python -m slackbot.socket_mode
+databricks apps create tiktok-slack-bot --profile DEFAULT
+powershell -ExecutionPolicy Bypass -File jobs\desplegar_bot.ps1
 ```
 
-Se ejecuta desde la **raíz** para que `slackbot/` sea importable como paquete.
-El log muestra `socket mode conectado` al abrir la conexión. Si la conexión
-cae, reintenta sola; ante un fallo solo se registra el tipo de error. Para
-detenerlo, `Ctrl+C`. No lo ejecutes en dos máquinas a la vez: ambas atenderían
-cada mensaje.
+El service principal de la app necesita **READ** sobre el scope
+`tiktok_pipeline` y **CAN_MANAGE_RUN** sobre el job `638404369584915`. Se
+conceden en la pestaña *Permissions* de la app. Sin ellos el proceso arranca
+pero falla al leer los secretos o al lanzar runs.
+
+Los logs salen por stdout:
+
+```
+databricks apps logs tiktok-slack-bot --profile DEFAULT
+```
+
+Ahí aparece `socket mode conectado` al abrir la conexión. Ante un fallo se
+registra el tipo de error, nunca el token. Tras un cambio de código,
+`databricks apps deploy` otra vez.
+
+**No despliegues dos copias** (dos apps, o una app y una máquina local): ambas
+abrirían conexión y atenderían el mismo mensaje dos veces.
+
+Para depurar sin desplegar, en local desde la raíz del repo y con las variables
+ya exportadas: `python -m slackbot.socket_mode`. El servidor de salud usa el
+8000 cuando `DATABRICKS_APP_PORT` no existe.
 
 `requirements-bot.txt` es solo del bot; el `requirements.txt` de la raíz es del
 pipeline de video y no se mezcla.

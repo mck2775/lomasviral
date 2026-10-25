@@ -302,6 +302,42 @@ def test_main_arranca_el_puerto_antes_del_bucle(monkeypatch):
     assert orden == ["salud", "bucle"]
 
 
+def test_los_tokens_salen_del_scope_si_no_estan_en_el_entorno(monkeypatch):
+    """En una Databricks App nadie exporta variables: el contenedor arranca solo.
+    Si el codigo exigiera el entorno, el despliegue no levantaria nunca."""
+    from slackbot import config, socket_mode
+
+    monkeypatch.delenv("SLACK_APP_TOKEN", raising=False)
+    monkeypatch.setattr(config, "secreto",
+                        lambda cliente, clave: {"slack_app_token": "xapp-s"}[clave])
+    assert socket_mode._secreto_o_entorno(object(), "SLACK_APP_TOKEN",
+                                          "slack_app_token") == "xapp-s"
+
+
+def test_el_entorno_gana_al_scope(monkeypatch):
+    from slackbot import config, socket_mode
+
+    monkeypatch.setenv("SLACK_BOT_TOKEN", "xoxb-entorno")
+    monkeypatch.setattr(config, "secreto", lambda cliente, clave: "xoxb-scope")
+    assert socket_mode._secreto_o_entorno(object(), "SLACK_BOT_TOKEN",
+                                          "slack_bot_token") == "xoxb-entorno"
+
+
+def test_sin_entorno_ni_scope_sale_con_systemexit_sin_filtrar(monkeypatch, caplog):
+    from slackbot import config, socket_mode
+
+    monkeypatch.delenv("SLACK_APP_TOKEN", raising=False)
+
+    def revienta(cliente, clave):
+        raise RuntimeError("valor secreto que no debe verse")
+
+    monkeypatch.setattr(config, "secreto", revienta)
+    with pytest.raises(SystemExit) as exc:
+        socket_mode._secreto_o_entorno(object(), "SLACK_APP_TOKEN", "slack_app_token")
+    assert "SLACK_APP_TOKEN" in str(exc.value)
+    assert "valor secreto" not in str(exc.value)
+
+
 def test_arrancar_devuelve_un_hilo_daemon_vivo():
     servidor, hilo = arrancar_servidor_salud(0)
     try:
