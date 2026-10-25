@@ -197,3 +197,24 @@ def test_si_get_run_falla_la_corrida_no_se_reporta_como_error():
     out = lanzar(_ClienteSinRun(), _parametros(cantidad=1, canales=["tiktok"]))
     assert out["run_id"] == 987
     assert out["run_page_url"] is None
+
+
+def _params(canales):
+    return {"cantidad": None, "hashtags": None, "min_likes": None, "top_n": None,
+            "usar_apify": None, "canales": canales}
+
+
+def test_tiktok_fija_max_pendientes_al_cupo_del_inbox():
+    out = construir_lanzamiento(_params(["tiktok"]), JOB)
+    assert out["job_parameters"]["max_pendientes"] == "5"
+
+
+def test_sin_tiktok_conserva_max_pendientes_del_job():
+    out = construir_lanzamiento(_params(["facebook"]), JOB)
+    assert out["job_parameters"]["max_pendientes"] == "0"
+
+
+def test_max_pendientes_explicito_no_se_pisa():
+    p = _params(["tiktok"])
+    p["max_pendientes"] = 3
+    assert construir_lanzamiento(p, JOB)["job_parameters"]["max_pendientes"] == "3"

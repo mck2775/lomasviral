@@ -73,7 +73,7 @@ def tarjeta_confirmacion(accion: str, parametros: dict, predeterminados: dict,
              "value": valor_boton},
             {"type": "button", "action_id": "cancelar",
              "text": {"type": "plain_text", "text": "Cancelar"},
-             "value": ""},
+             "value": valor_boton},
         ],
     })
     return bloques

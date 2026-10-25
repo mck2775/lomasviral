@@ -211,7 +211,11 @@ pipeline. Diseño y plan:
 | `estado_videos` | Estado de videos por canal | **No conectada**: responde «todavía no está conectada» |
 
 `listar_pendientes` y `estado_videos` están pendientes de su consulta SQL. El
-bot las reconoce pero no devuelven datos todavía; no cuentes con ellas.
+bot las reconoce pero no devuelven datos todavía; no cuentes con ellas. Cuando
+se conecten, `consultar` devolverá datos crudos
+(`{"generados", "subidas", "filas"}`, con `subidas` ordenado por fecha
+descendente y `canal` en cada fila) y la ruta hará el cruce con
+`clasificar_tiktok`; el contrato está en el docstring de `slackbot.app.main`.
 
 ### Flujo
 
@@ -238,6 +242,19 @@ databricks secrets put-secret tiktok_pipeline slack_signing_secret --profile DEF
 ```
 
 Claves nuevas en el scope `tiktok_pipeline`: `slack_bot_token` y
-`slack_signing_secret`. Después, la app debe aparecer en `databricks apps list`.
-La configuración de despliegue está en `slackbot/app.yaml` y
-`slackbot/requirements.txt`.
+`slack_signing_secret`.
+
+`app.yaml` y `requirements.txt` están en la **raíz** del repo: `app.yaml` define
+la carpeta de código de la app y `python -m slackbot.app` necesita ver el
+paquete `slackbot/` desde ella. Despliegue:
+
+```
+databricks apps deploy tiktok-slack-bot --source-code-path <ruta-del-workspace-a-la-raiz-del-repo> --profile DEFAULT
+```
+
+Permisos para el service principal de la app: **READ** sobre el scope de
+secretos `tiktok_pipeline` y **CAN_MANAGE_RUN** sobre el job de lotes
+(`638404369584915`). Después, la app debe aparecer en `databricks apps list`.
+
+`max_pendientes`: si el lote incluye TikTok, el bot lo fija a 5 (cupo del inbox
+por 24 h) en vez de heredar el `0` del job, que significa «todos».

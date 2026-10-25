@@ -33,7 +33,15 @@ TAREAS_DEPENDIENTES = {"subir_borradores": ("listar_pendientes",)}
 
 # Parametro validado -> nombre del parametro en el job. Solo se sobrescribe
 # lo que no es None.
-_PARAMETROS_JOB = ("cantidad", "hashtags", "min_likes", "top_n", "usar_apify")
+_PARAMETROS_JOB = ("cantidad", "hashtags", "min_likes", "top_n", "usar_apify",
+                   "max_pendientes")
+
+# El inbox de TikTok admite 5 borradores pendientes por ventana de 24 h. El job
+# trae `max_pendientes` = "0", que en `pendientes_borradores.py` significa
+# "todos": heredarlo intentaria subir todo y quemaria la corrida en reintentos
+# contra un 403. Por eso, si el lote incluye TikTok se fija al cupo, salvo que
+# la orden pida otro valor de forma explicita.
+CUPO_INBOX_TIKTOK = 5
 
 
 def _valor_parametro(clave: str, valor: Any) -> str:
@@ -67,6 +75,8 @@ def construir_lanzamiento(parametros: dict, job: dict) -> dict:
             job_parameters[clave] = _valor_parametro(clave, valor)
 
     canales = parametros["canales"]
+    if "tiktok" in canales and parametros.get("max_pendientes") is None:
+        job_parameters["max_pendientes"] = str(CUPO_INBOX_TIKTOK)
     eliminadas = {tarea for canal, tarea in TAREAS_CANAL.items() if canal not in canales}
     # Lo que cuelga de una tarea eliminada se va con ella: dejarlo compondria
     # una cola que ya nadie consume.

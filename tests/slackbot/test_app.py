@@ -293,3 +293,61 @@ def test_orden_sin_accion_responde_no_entendido():
     _post(app.test_client(), "/slack/events",
           {"type": "event_callback", "event": {"text": "x", "channel": "C1"}})
     assert "No entendi" in str(enviados)
+
+
+def test_enviar_slack_ok_false_lanza_con_error_y_sin_token():
+    from slackbot.app import enviar_slack
+
+    class R:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"ok": False, "error": "not_in_channel"}
+
+    with pytest.raises(RuntimeError) as e:
+        enviar_slack("xoxb-secreto", "C1", "hola", post=lambda *a, **k: R())
+    assert "not_in_channel" in str(e.value) and "xoxb-secreto" not in str(e.value)
+
+
+def test_consultar_que_lanza_valueerror_responde_al_usuario():
+    enviados = []
+
+    def consultar(**kw):
+        raise ValueError("invalid literal")
+
+    app = crear_app({"slack_signing_secret": SECRETO},
+                    _deps(interpretar=lambda t: {"accion": "consultar_estado",
+                                                 "parametros": {"run_id": "#2283"}},
+                          consultar=consultar,
+                          responder=lambda *a, **k: enviados.append(a)))
+    _post(app.test_client(), "/slack/events",
+          {"type": "event_callback", "event": {"text": "x", "channel": "C1"}})
+    assert len(enviados) == 1 and "No pude" in enviados[0][1]
+
+
+def test_listar_pendientes_cruza_con_clasificar_y_respeta_max():
+    enviados = []
+    datos = {"generados": [{"video_name": f"v{i}.mp4"} for i in range(3)],
+             "subidas": [], "filas": []}
+    app = crear_app({"slack_signing_secret": SECRETO},
+                    _deps(interpretar=lambda t: {"accion": "listar_pendientes",
+                                                 "parametros": {"max": 2}},
+                          consultar=lambda **kw: datos,
+                          responder=lambda *a, **k: enviados.append(a)))
+    _post(app.test_client(), "/slack/events",
+          {"type": "event_callback", "event": {"text": "x", "channel": "C1"}})
+    texto = enviados[0][1]
+    assert "v0" in texto and "v1" in texto and "v2" not in texto
+
+
+def test_cancelar_invalida_la_tarjeta():
+    lanzados = []
+    app = crear_app({"slack_signing_secret": SECRETO},
+                    _deps(lanzar=lambda p: lanzados.append(p) or {"run_id": 1}))
+    c = app.test_client()
+    _post(c, "/slack/interactions", {"type": "block_actions", "actions": [
+        {"action_id": "cancelar", "value": VALOR_OK}]})
+    _post(c, "/slack/interactions", {"type": "block_actions", "actions": [
+        {"action_id": "ejecutar", "value": VALOR_OK}]})
+    assert lanzados == []

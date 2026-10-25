@@ -38,13 +38,13 @@ def test_la_tarjeta_lleva_el_valor_firmado_en_el_boton():
     assert {e["text"]["text"] for e in botones} == {"Ejecutar", "Cancelar"}
 
 
-def test_botones_tienen_action_id_y_cancelar_sin_valor():
+def test_botones_tienen_action_id_y_cancelar_lleva_el_mismo_valor():
     bloques = tarjeta_confirmacion("lanzar_lote", {"cantidad": 1, "canales": ["tiktok"]},
                                    {}, valor_boton="v")
     botones = {e["action_id"]: e for b in bloques if b.get("type") == "actions"
                for e in b["elements"]}
     assert botones["ejecutar"]["value"] == "v"
-    assert botones["cancelar"]["value"] == ""
+    assert botones["cancelar"]["value"] == "v"
 
 
 def test_none_muestra_el_valor_por_defecto_real_y_no_none():

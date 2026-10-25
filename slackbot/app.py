@@ -62,6 +62,27 @@ def llamar_llm_openrouter(clave, modelo, texto, esquema, post=None):
     return json.loads(r.json()["choices"][0]["message"]["content"])
 
 
+def enviar_slack(token, canal, texto, bloques=None, post=None):
+    """Publica con chat.postMessage; falla si Slack contesta ``ok: false``.
+
+    Slack devuelve HTTP 200 aunque falle (bot fuera del canal, token invalido,
+    ``value`` de mas de 2000 caracteres), asi que se comprueba el campo ``ok``.
+    La excepcion lleva solo el campo ``error``, nunca el token.
+    """
+    if post is None:
+        import requests
+        post = requests.post
+    cuerpo = {"channel": canal, "text": texto}
+    if bloques:
+        cuerpo["blocks"] = bloques
+    r = post("https://slack.com/api/chat.postMessage",
+             headers={"Authorization": f"Bearer {token}"}, json=cuerpo, timeout=15)
+    r.raise_for_status()
+    datos = r.json()
+    if not datos.get("ok"):
+        raise RuntimeError(f"slack: {datos.get('error', 'desconocido')}")
+
+
 def _en_hilo(fn):
     def seguro():
         try:
@@ -83,15 +104,19 @@ def _predeterminados(leer_job) -> dict:
     return {p["name"]: p["default"] for p in params if p.get("default") is not None}
 
 
-def _texto_consulta(accion, datos) -> str:
+def _texto_consulta(accion, datos, parametros=None) -> str:
     datos = datos or {}
     if datos.get("no_disponible"):
         return "Esa consulta todavia no esta conectada."
     if accion == "consultar_estado":
         return texto_resultado(datos)
-    if accion == "listar_pendientes":
-        return texto_estado_videos({"pendientes": datos.get("pendientes", [])}, {})
     clasif = clasificar_tiktok(datos.get("generados", []), datos.get("subidas", []))
+    if accion == "listar_pendientes":
+        pendientes = clasif["pendientes"]
+        tope = (parametros or {}).get("max")
+        if tope:
+            pendientes = pendientes[:tope]
+        return texto_estado_videos({"pendientes": pendientes}, {})
     return texto_estado_videos(clasif, agrupar_por_canal(datos.get("filas", [])))
 
 
@@ -142,8 +167,16 @@ def crear_app(secretos: dict, deps: dict) -> Flask:
                 bloques.insert(len(bloques) - 1, aviso)
             responder(canal, "Confirma la accion", bloques)
         else:
-            datos = deps["consultar"](accion=accion, parametros=parametros)
-            responder(canal, _texto_consulta(accion, datos))
+            try:
+                datos = deps["consultar"](accion=accion, parametros=parametros)
+                texto_resp = _texto_consulta(accion, datos, parametros)
+            except Exception as e:
+                log.error("consultar fallo: %s", type(e).__name__)
+                responder(canal, "No pude hacer la consulta "
+                                 f"({type(e).__name__}). Revisa el identificador "
+                                 "de la corrida e intentalo de nuevo.")
+                return
+            responder(canal, texto_resp)
 
     def decir(canal, texto, run_id=None):
         try:
@@ -185,6 +218,17 @@ def crear_app(secretos: dict, deps: dict) -> Flask:
                                       "run_page_url": run.get("run_page_url")}),
               run_id=run.get("run_id"))
 
+    def cancelar(valor, canal):
+        # Cancelar consume el id igual que Ejecutar: la tarjeta queda invalida.
+        try:
+            ident = json.loads(valor)["id"]
+            if isinstance(ident, str):
+                with candado:
+                    usados.add(ident)
+        except (ValueError, KeyError, TypeError):
+            pass
+        decir(canal, "Cancelado.")
+
     @app.post("/slack/events")
     def eventos():
         cuerpo = request.get_data()
@@ -222,16 +266,33 @@ def crear_app(secretos: dict, deps: dict) -> Flask:
             if accion.get("action_id") == "ejecutar":
                 _en_hilo(lambda v=accion.get("value", ""): ejecutar(v, canal))
             elif accion.get("action_id") == "cancelar":
-                _en_hilo(lambda: deps["responder"](canal, "Cancelado."))
+                _en_hilo(lambda v=accion.get("value", ""): cancelar(v, canal))
         return "", 200
 
     return app
 
 
 def main():
+    """Arranca la app en Databricks Apps.
+
+    Contrato de ``deps["consultar"](accion=, parametros=)``: devuelve datos
+    crudos y la ruta hace el cruce con ``acciones.clasificar_tiktok``.
+
+    - ``consultar_estado``: ``{"run_id", "estado", "tareas_fallidas", "run_page_url"}``.
+    - ``listar_pendientes`` y ``estado_videos``:
+      ``{"generados": [{"video_name", ...}], "subidas": [{"video_name",
+      "status", "fail_reason"}], "filas": [{"canal", ...}]}``.
+      ``subidas`` debe venir ordenado por fecha descendente (el motivo de un
+      pendiente sale de la primera fila). Cada fila de ``filas`` necesita el
+      campo ``canal`` (``estado_videos``). ``listar_pendientes`` solo necesita
+      ``generados`` y ``subidas``, y respeta ``max``.
+    - ``{"no_disponible": True}`` si la consulta no esta conectada.
+
+    Puede lanzar excepciones (p. ej. ``ValueError``, ``NotFound``): la ruta las
+    captura y responde un aviso al usuario.
+    """
     import os
 
-    import requests
     from databricks.sdk import WorkspaceClient
 
     from slackbot import config
@@ -245,23 +306,18 @@ def main():
         return llamar_llm_openrouter(sec["openrouter_api_key"], modelo, texto, esquema)
 
     def responder(canal, texto, bloques=None):
-        cuerpo = {"channel": canal, "text": texto}
-        if bloques:
-            cuerpo["blocks"] = bloques
-        r = requests.post("https://slack.com/api/chat.postMessage",
-                          headers={"Authorization": f"Bearer {sec['slack_bot_token']}"},
-                          json=cuerpo, timeout=15)
-        r.raise_for_status()
+        enviar_slack(sec["slack_bot_token"], canal, texto, bloques)
 
     def consultar(accion, parametros):
         if accion != "consultar_estado":
             return {"no_disponible": True}
         run_id = parametros.get("run_id")
         if run_id is None:
-            runs = list(cliente.jobs.list_runs(job_id=JOB_LOTES, limit=1))
-            if not runs:
+            # list_runs pagina: solo se toma el primero, sin materializar.
+            ultima = next(iter(cliente.jobs.list_runs(job_id=JOB_LOTES, limit=1)), None)
+            if ultima is None:
                 return {"run_id": None, "estado": "sin corridas"}
-            run_id = runs[0].run_id
+            run_id = ultima.run_id
         run = cliente.jobs.get_run(run_id=int(run_id))
         estado = run.state.result_state or run.state.life_cycle_state
         fallidas = [t.task_key for t in (run.tasks or [])
