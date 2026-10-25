@@ -6,6 +6,9 @@ pasar por ``validar``: tipos y rangos se comprueban aqui, en codigo.
 
 ``interpretar`` no lee secretos: el llamador inyecta ``llamar_llm``, que es
 quien habla con OpenRouter (la clave viaja en cabecera ``Authorization``).
+Ese llamador DEBE armar la peticion con ``response_format`` de tipo
+``json_schema`` a partir de ``ESQUEMA`` y con ``temperature=0``; si no, la
+respuesta deja de ser determinista y este modulo no puede garantizarlo solo.
 """
 
 from collections.abc import Callable
@@ -13,6 +16,8 @@ from typing import Any
 
 MAX_CANTIDAD = 20
 MAX_LIKES = 10_000_000
+MAX_TOP_N = 100
+MAX_PENDIENTES = 100
 CANALES = ("tiktok", "youtube", "facebook")
 
 ACCIONES_CONSULTA = ("consultar_estado", "listar_pendientes", "estado_videos")
@@ -28,12 +33,19 @@ ESQUEMA: dict[str, Any] = {
                 "cantidad": {"type": ["integer", "null"], "minimum": 1, "maximum": MAX_CANTIDAD},
                 "hashtags": {"type": ["array", "null"], "items": {"type": "string"}},
                 "min_likes": {"type": ["integer", "null"], "minimum": 0, "maximum": MAX_LIKES},
-                "top_n": {"type": ["integer", "null"], "minimum": 1},
+                "top_n": {"type": ["integer", "null"], "minimum": 1, "maximum": MAX_TOP_N},
                 "usar_apify": {"type": ["boolean", "null"]},
                 "canales": {
                     "type": ["array", "null"],
                     "items": {"type": "string", "enum": list(CANALES)},
                 },
+                # Parametros de las acciones de consulta. Van en el mismo
+                # objeto porque `additionalProperties: False` impediria al
+                # modelo emitirlos si no estuvieran declarados aqui.
+                "run_id": {"type": ["string", "null"]},
+                "max": {"type": ["integer", "null"], "minimum": 1, "maximum": MAX_PENDIENTES},
+                "desde": {"type": ["string", "null"]},
+                "canal": {"type": ["string", "null"], "enum": [*CANALES, None]},
             },
             "additionalProperties": False,
         },
@@ -106,13 +118,32 @@ def validar(accion: str, parametros: dict) -> dict:
             "cantidad": _entero(cantidad, "cantidad", 1, MAX_CANTIDAD),
             "hashtags": _hashtags(parametros.get("hashtags")),
             "min_likes": _entero(min_likes, "min_likes", 0, MAX_LIKES),
-            "top_n": _entero(parametros.get("top_n"), "top_n", 1, None),
+            "top_n": _entero(parametros.get("top_n"), "top_n", 1, MAX_TOP_N),
             "usar_apify": usar_apify,
             "canales": _canales(parametros.get("canales")),
         }
 
-    if accion in ACCIONES_CONSULTA:
-        return dict(parametros)
+    # Las acciones de consulta tambien se filtran: `additionalProperties: False`
+    # en ESQUEMA es una promesa al modelo, no una garantia de codigo, y una
+    # clave inventada llegaria tal cual a la consulta SQL de la tarea 5.
+    if accion == "consultar_estado":
+        run_id = parametros.get("run_id")
+        if run_id is not None and not isinstance(run_id, str):
+            raise ValueError("run_id debe ser texto")
+        return {"run_id": run_id.strip() or None if run_id else None}
+
+    if accion == "listar_pendientes":
+        return {"max": _entero(parametros.get("max"), "max", 1, MAX_PENDIENTES)}
+
+    if accion == "estado_videos":
+        desde = parametros.get("desde")
+        if desde is not None and not isinstance(desde, str):
+            raise ValueError("desde debe ser una fecha en texto (AAAA-MM-DD)")
+        canal = parametros.get("canal")
+        if canal is not None and canal not in CANALES:
+            raise ValueError(f"canal desconocido: {canal!r}")
+        return {"desde": desde, "canal": canal}
+
     if accion == "no_entendido":
         return {}
     raise ValueError(f"accion desconocida: {accion!r}")

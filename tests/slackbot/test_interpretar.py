@@ -88,3 +88,46 @@ def test_el_esquema_declara_las_cuatro_acciones():
     nombres = set(ESQUEMA["properties"]["accion"]["enum"])
     assert {"lanzar_lote", "consultar_estado", "listar_pendientes",
             "estado_videos", "no_entendido"} == nombres
+
+
+def test_valueerror_de_validar_se_propaga():
+    # Requisito de la spec: un parametro fuera de rango no se convierte en
+    # "no_entendido"; el llamador decide que responder.
+    crudo = {"accion": "lanzar_lote",
+             "parametros": {"cantidad": 999, "hashtags": ["a"], "canales": ["tiktok"]}}
+    with pytest.raises(ValueError, match="cantidad"):
+        interpretar("lanza 999 videos", llamar_llm=lambda _t, _e: crudo)
+
+
+def test_parametros_none_no_revienta():
+    out = interpretar("hola", llamar_llm=lambda _t, _e: {"accion": "no_entendido"})
+    assert out == {"accion": "no_entendido", "parametros": {}}
+
+
+def test_consulta_filtra_claves_inventadas():
+    # additionalProperties: False es una promesa al modelo, no una garantia:
+    # una clave inventada no debe llegar a la consulta de la tarea 5.
+    crudo = {"accion": "estado_videos",
+             "parametros": {"canal": "tiktok", "borrame": "DROP TABLE"}}
+    out = interpretar("que se subio a tiktok", llamar_llm=lambda _t, _e: crudo)
+    assert out["parametros"] == {"desde": None, "canal": "tiktok"}
+
+
+def test_consulta_con_canal_ajeno_se_rechaza():
+    crudo = {"accion": "estado_videos", "parametros": {"canal": "instagram"}}
+    with pytest.raises(ValueError, match="canal"):
+        interpretar("que se subio a instagram", llamar_llm=lambda _t, _e: crudo)
+
+
+def test_listar_pendientes_con_max_booleano_se_rechaza():
+    crudo = {"accion": "listar_pendientes", "parametros": {"max": True}}
+    with pytest.raises(ValueError, match="max"):
+        interpretar("lista pendientes", llamar_llm=lambda _t, _e: crudo)
+
+
+def test_top_n_gigante_se_rechaza():
+    crudo = {"accion": "lanzar_lote",
+             "parametros": {"cantidad": 1, "hashtags": ["a"],
+                            "canales": ["tiktok"], "top_n": 10**9}}
+    with pytest.raises(ValueError, match="top_n"):
+        interpretar("lanza uno", llamar_llm=lambda _t, _e: crudo)
