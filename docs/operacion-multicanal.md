@@ -1,0 +1,143 @@
+# Operación del pipeline multicanal
+
+Job `tiktok_produccion_diaria` (id `813880207704409`), workspace
+`https://dbc-e83fc5f3-f80b.cloud.databricks.com`.
+
+Genera 1 video por corrida y lo distribuye a TikTok (borrador), YouTube Shorts
+y Facebook Reels.
+
+## Cadencia
+
+`0 0 2,8,14,20 * * ?` — 4 corridas al día en UTC.
+
+**Por qué cuatro y no seis:** TikTok limita a **5 subidas al inbox por ventana
+móvil de 24 h** (`spam_risk_too_many_pending_share`). A seis diarias, una de
+cada seis se perdía por construcción. Cuatro deja margen para reintentos.
+
+## DAG
+
+```
+guiones_60s → generar_video ─┬→ listar_pendientes → subir_borradores ─┐
+                             ├→ publicar_youtube ────────────────────┤
+                             └→ publicar_facebook ───────────────────┴→ cerrar_distribucion
+```
+
+`listar_pendientes` corre **antes** de la subida y compone la cola: los videos
+nuevos más hasta `max_pendientes` (=2) pendientes de corridas anteriores.
+
+## Los tres canales
+
+| Canal | Modo | Requisito |
+|---|---|---|
+| TikTok | Borrador en el inbox | Publicar a mano desde la app |
+| YouTube | Privado | Auditoría de Google para pasar a público |
+| Facebook | Público | Token de página de MCK ZONE |
+
+### TikTok
+
+Sube a `inbox/video/init/`, que solo necesita el scope `video.upload`. El video
+queda como borrador; **hay que abrirlo en la app y publicarlo**. Si no se
+publica, no pasa nada: el cupo cuenta subidas, no borradores acumulados.
+
+Los videos saltados se reintentan solos en corridas posteriores.
+
+### YouTube
+
+`videos.insert` en modo resumable. Los proyectos de Google Cloud creados tras
+2020-07-28 suben **todo en privado** hasta pasar la auditoría
+(Cloud Console → Pantalla de consentimiento OAuth → Enviar para verificación).
+Mientras tanto, `privacy=private` en el job es lo correcto; cambiarlo a
+`public` no tendría efecto.
+
+Cuota: 10 000 unidades/día, 1 600 por subida → 6 videos/día como techo teórico,
+pero el límite que manda hoy es el de TikTok.
+
+### Facebook
+
+Reels en la página **MCK ZONE** (`104360577922877`). No existe página de
+«Alguien que te escucha» en Facebook; la marca solo vive en TikTok.
+
+**El token caduca, y este es el punto frágil del sistema:**
+
+| Origen | Duración |
+|---|---|
+| Explorer, token de usuario | ~1 hora |
+| Explorer, token de página | ~1 hora |
+| `/me/accounts` con token de usuario de 60 días | **sin caducidad** |
+
+Para renovarlo, en una ventana de PowerShell normal (no desde Claude Code, que
+manda a segundo plano los comandos que esperan entrada):
+
+```powershell
+cd C:\Users\lopee\tiktok-pipeline
+powershell -ExecutionPolicy Bypass -File jobs\guardar_token_pagina.ps1
+```
+
+Pide el token de **usuario** de larga duración y deriva el de página.
+
+## Secretos
+
+Scope `tiktok_pipeline`:
+
+| Clave | Qué es |
+|---|---|
+| `youtube_client_id` | Cliente OAuth de Google |
+| `youtube_client_secret` | Secreto del mismo cliente (`GOCSPX-`) |
+| `youtube_refresh_token` | Refresh token (`1//`) |
+| `fb_page_id` | `104360577922877` |
+| `fb_page_access_token` | Token de **página** |
+| `fb_graph_version` | `v26.0` |
+
+Ningún token se imprime nunca. Para verificar YouTube sin exponerlo:
+
+```
+python -I C:\Users\lopee\AppData\Local\Temp\verificar_youtube.py
+```
+
+## Problemas conocidos
+
+**`SKIPPED_INBOX_FULL` en masa.** El cupo de 5/24 h está gastado. Es normal tras
+una ráfaga; se resuelve esperando. Si es sistemático, revisa que el cron no
+supere 4/día.
+
+**`start_400` en Facebook.** Token caducado. Ejecuta `guardar_token_pagina.ps1`.
+
+**Nombres `_v2`.** Los renders antiguos se guardaron como `<base>_v2.mp4`
+mientras `gold.guiones_usados` usa el nombre canónico. `listar_pendientes`
+normaliza ambos lados; si añades código que compare nombres, haz lo mismo o
+re-subirás videos ya publicados.
+
+**Dos eras de carpetas.** Los renders nuevos se guardan en
+`videos/AAAA/MM/DD/` junto a un `descripciones_reels.md` del lote; los antiguos
+están planos en la raíz del volumen. Nunca concatenes `VIDEOS_DIR + nombre`:
+usa `rutas.resolver()` (y `rutas.companero()` para el `.txt`), que mira ambas.
+El nombre del mp4 no cambia en ninguna era.
+
+**`timeout_seconds` o `environment_key` en una tarea `for_each`.** La API los
+rechaza en la tarea exterior. Van solo en la tarea interior.
+
+## Tablas
+
+| Tabla | Contenido |
+|---|---|
+| `tiktok.gold.guiones_usados` | Todo lo generado |
+| `tiktok.bronze.tiktok_uploads` | Lo que llegó (o no) al inbox |
+| `tiktok.bronze.distribucion_video` | Estado por (video, canal) |
+
+## Ficheros
+
+| Ruta | Para qué |
+|---|---|
+| `jobs/multicanal.job.json` | Definición del job |
+| `jobs/reordenar_pendientes.py` | Recablea el DAG |
+| `jobs/ajustar_cadencia_tiktok.py` | Cron y `max_pendientes` |
+| `jobs/despausar.py` | Genera el payload de despausado |
+| `docs/superpowers/specs/2026-10-24-bot-slack-databricks-design.md` | Diseño del bot de Slack (lenguaje natural → jobs) |
+| `jobs/guardar_token_pagina.ps1` | Renueva el token de Facebook |
+| `jobs/set_youtube_secrets.ps1` | Carga y verifica credenciales de Google |
+| `pendientes_borradores.py` | Notebook de la cola (desplegado en el workspace) |
+| `scripts/rutas.py` | Resuelve mp4 en la raíz y en `AAAA/MM/DD` |
+| `scripts/descripciones.py` | Compone el `descripciones_reels.md` del lote |
+
+Los dos módulos de `scripts/` se copian al volumen (`videos/lib/scripts/`) con
+`databricks fs cp --overwrite`; los notebooks los importan desde ahí.
