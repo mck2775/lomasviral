@@ -5,6 +5,9 @@ Todo lo que toca red entra por ``deps`` (``interpretar``, ``lanzar``,
 Slack exige respuesta en 3 s: el trabajo va en un hilo daemon y la ruta solo
 espera un instante a que acabe.
 
+El registro de botones ya consumidos vive por instancia de app (en el cierre
+de ``crear_app``), no a nivel de modulo: no se comparte entre instancias.
+
 Ninguna orden se ejecuta sin pasar por ``validar`` y por el boton «Ejecutar».
 Los secretos solo se usan para HMAC (signing secret) y cabecera
 ``Authorization``; no se registran ni viajan en URLs.
@@ -73,8 +76,10 @@ def _en_hilo(fn):
 def _predeterminados(leer_job) -> dict:
     try:
         params = leer_job()["settings"].get("parameters", [])
-    except Exception:
-        return {}
+    except Exception as e:  # solo el tipo: el mensaje podria traer datos
+        log.error("no se pudo leer el job para los valores por defecto: %s",
+                  type(e).__name__)
+        return None
     return {p["name"]: p["default"] for p in params if p.get("default") is not None}
 
 
@@ -90,11 +95,17 @@ def _texto_consulta(accion, datos) -> str:
     return texto_estado_videos(clasif, agrupar_por_canal(datos.get("filas", [])))
 
 
-def _cuerpo_json(cuerpo: bytes, form: bool = False) -> dict:
-    if form:
-        payload = urllib.parse.parse_qs(cuerpo.decode("utf-8")).get("payload", [""])[0]
-        return json.loads(payload)
-    return json.loads(cuerpo or b"{}")
+def _cuerpo_json(cuerpo: bytes, form: bool = False) -> dict | None:
+    """Devuelve el objeto del cuerpo, o None si no se puede parsear."""
+    try:
+        if form:
+            payload = urllib.parse.parse_qs(cuerpo.decode("utf-8")).get("payload", [""])[0]
+            datos = json.loads(payload)
+        else:
+            datos = json.loads(cuerpo or b"{}")
+    except ValueError:  # JSONDecodeError y UnicodeDecodeError
+        return None
+    return datos if isinstance(datos, dict) else None
 
 
 def crear_app(secretos: dict, deps: dict) -> Flask:
@@ -113,7 +124,7 @@ def crear_app(secretos: dict, deps: dict) -> Flask:
         responder = deps["responder"]
         try:
             orden = deps["interpretar"](texto)
-            accion = orden["accion"]
+            accion = orden.get("accion") or "no_entendido"
             parametros = interp.validar(accion, orden.get("parametros") or {})
         except ValueError as e:
             responder(canal, str(e))
@@ -122,35 +133,57 @@ def crear_app(secretos: dict, deps: dict) -> Flask:
             responder(canal, "No entendi la orden. Puedes reformularla?")
         elif accion == "lanzar_lote":
             valor = json.dumps({"id": uuid.uuid4().hex, "a": accion, "p": parametros})
-            bloques = tarjeta_confirmacion(accion, parametros,
-                                           _predeterminados(deps["leer_job"]), valor)
+            pred = _predeterminados(deps["leer_job"])
+            bloques = tarjeta_confirmacion(accion, parametros, pred or {}, valor)
+            if pred is None:
+                aviso = {"type": "section", "text": {"type": "mrkdwn", "text":
+                         "No pude leer los valores por defecto del job; "
+                         "lo no mencionado usara lo que tenga el job."}}
+                bloques.insert(len(bloques) - 1, aviso)
             responder(canal, "Confirma la accion", bloques)
         else:
             datos = deps["consultar"](accion=accion, parametros=parametros)
             responder(canal, _texto_consulta(accion, datos))
 
+    def decir(canal, texto, run_id=None):
+        try:
+            deps["responder"](canal, texto)
+        except Exception as e:
+            if run_id is not None:
+                log.error("corrida %s lanzada, pero la respuesta fallo: %s",
+                          run_id, type(e).__name__)
+            else:
+                log.error("la respuesta fallo: %s", type(e).__name__)
+
     def ejecutar(valor, canal):
-        responder = deps["responder"]
         try:
             carga = json.loads(valor)
-            ident, parametros = carga["id"], carga.get("p", {})
+            ident = carga["id"]
+            if carga["a"] != "lanzar_lote" or not isinstance(ident, str):
+                raise ValueError
+            # Los parametros del boton se revalidan: nunca se lanza con vacios.
+            parametros = interp.validar("lanzar_lote", carga["p"])
         except (ValueError, KeyError, TypeError):
-            ident, parametros = valor, {}
+            decir(canal, "Esa confirmacion ya no es valida, pidemelo otra vez.")
+            return
         # Un solo uso por boton: se consume antes de lanzar, y se queda
         # consumido aunque lanzar falle (no sabemos si el run llego a nacer).
+        # La red (responder) va fuera del candado.
         with candado:
-            if ident in usados:
-                responder(canal, "Esa orden ya se ejecuto.")
-                return
+            repetido = ident in usados
             usados.add(ident)
+        if repetido:
+            decir(canal, "Esa orden ya se ejecuto.")
+            return
         try:
             run = deps["lanzar"](parametros)
         except Exception as e:
             log.error("lanzar fallo: %s", type(e).__name__)
-            responder(canal, f"No pude lanzar el job ({type(e).__name__}).")
+            decir(canal, f"No pude lanzar el job ({type(e).__name__}).")
             return
-        responder(canal, texto_resultado({"run_id": run.get("run_id"), "estado": "lanzado",
-                                          "run_page_url": run.get("run_page_url")}))
+        decir(canal, texto_resultado({"run_id": run.get("run_id"), "estado": "lanzado",
+                                      "run_page_url": run.get("run_page_url")}),
+              run_id=run.get("run_id"))
 
     @app.post("/slack/events")
     def eventos():
@@ -158,6 +191,8 @@ def crear_app(secretos: dict, deps: dict) -> Flask:
         if not autenticada(cuerpo):
             return "", 401
         datos = _cuerpo_json(cuerpo)
+        if datos is None:
+            return "", 200  # ilegible: se descarta, nunca 500 (Slack reintentaria)
         if datos.get("type") == "url_verification":
             return jsonify({"challenge": datos.get("challenge")})
         # Slack reintenta si tardamos: reprocesar duplicaria la orden.
@@ -176,8 +211,12 @@ def crear_app(secretos: dict, deps: dict) -> Flask:
         cuerpo = request.get_data()
         if not autenticada(cuerpo):
             return "", 401
+        if request.headers.get("X-Slack-Retry-Num") is not None:
+            return "", 200
         form = "json" not in (request.content_type or "")
         datos = _cuerpo_json(cuerpo, form)
+        if datos is None:
+            return "", 200
         canal = (datos.get("channel") or {}).get("id")
         for accion in datos.get("actions") or []:
             if accion.get("action_id") == "ejecutar":

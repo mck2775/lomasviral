@@ -27,6 +27,24 @@ def _post(cliente, ruta, payload, con_firma=True, retry=None):
     return cliente.post(ruta, data=cuerpo, headers=cabeceras)
 
 
+VALOR_OK = json.dumps({"id": "uso-unico-1", "a": "lanzar_lote",
+                       "p": {"cantidad": 1, "canales": ["tiktok"]}})
+
+
+def _crudo(cliente, ruta, cuerpo, firma_ok=True, ctype="application/json", retry=None):
+    ts = str(int(time.time()))
+    h = {"Content-Type": ctype}
+    if firma_ok is True:
+        h["X-Slack-Signature"] = _firmar(ts, cuerpo)
+        h["X-Slack-Request-Timestamp"] = ts
+    elif firma_ok == "mala":
+        h["X-Slack-Signature"] = "v0=" + "0" * 64
+        h["X-Slack-Request-Timestamp"] = ts
+    if retry is not None:
+        h["X-Slack-Retry-Num"] = str(retry)
+    return cliente.post(ruta, data=cuerpo, headers=h)
+
+
 def _deps(**extra):
     base = {
         "interpretar": lambda texto: {"accion": "no_entendido", "parametros": {}},
@@ -57,17 +75,18 @@ def test_url_verification_responde_el_challenge(cliente):
 
 
 def test_reintento_de_slack_no_lanza_nada():
-    # Review Focus #3
-    llamadas = []
+    # Review Focus #3: parametros VALIDOS; sin la guarda se publicaria tarjeta.
+    enviados = []
     app = crear_app({"slack_signing_secret": SECRETO},
                     _deps(interpretar=lambda t: {"accion": "lanzar_lote",
-                                                 "parametros": {"cantidad": 1}},
-                          lanzar=lambda p: llamadas.append(p)))
+                                                 "parametros": {"cantidad": 1,
+                                                                "canales": ["tiktok"]}},
+                          responder=lambda *a, **k: enviados.append(a)))
     r = _post(app.test_client(), "/slack/events",
               {"type": "event_callback", "event": {"text": "lanza", "channel": "C1"}},
               retry=1)
     assert r.status_code == 200
-    assert llamadas == []
+    assert enviados == []
 
 
 def test_orden_no_valida_no_ofrece_boton():
@@ -100,7 +119,7 @@ def test_boton_ejecutado_dos_veces_solo_lanza_una():
                     _deps(lanzar=lambda p: (lanzados.append(p),
                                             {"run_id": 1, "run_page_url": "u"})[1]))
     payload = {"type": "block_actions", "actions": [
-        {"action_id": "ejecutar", "value": "uso-unico-1"}]}
+        {"action_id": "ejecutar", "value": VALOR_OK}]}
     c = app.test_client()
     _post(c, "/slack/interactions", payload)
     _post(c, "/slack/interactions", payload)
@@ -140,3 +159,137 @@ def test_boton_cancelar_no_lanza_nada():
     _post(app.test_client(), "/slack/interactions", {"type": "block_actions", "actions": [
         {"action_id": "cancelar", "value": ""}]})
     assert lanzados == []
+
+
+RUTAS = ["/slack/events", "/slack/interactions"]
+
+
+@pytest.mark.parametrize("ruta", RUTAS)
+def test_firma_incorrecta_sobre_cuerpo_valido_es_401(cliente, ruta):
+    r = _crudo(cliente, ruta, b'{"type": "block_actions"}', firma_ok="mala")
+    assert r.status_code == 401
+
+
+def test_interactions_sin_firma_es_401(cliente):
+    r = _crudo(cliente, "/slack/interactions", b"{}", firma_ok=False)
+    assert r.status_code == 401
+
+
+@pytest.mark.parametrize("ruta", RUTAS)
+@pytest.mark.parametrize("cuerpo,ctype", [
+    (b"{not json", "application/json"),
+    (b"payload=", "application/x-www-form-urlencoded"),
+    (b"payload=%7Bnot", "application/x-www-form-urlencoded"),
+    (b"payload=%ff%fe", "application/x-www-form-urlencoded"),
+    (bytes([0xff, 0xfe]), "application/x-www-form-urlencoded"),
+    (b"[1, 2]", "application/json"),
+])
+def test_cuerpo_mal_formado_nunca_da_500(ruta, cuerpo, ctype):
+    lanzados = []
+    app = crear_app({"slack_signing_secret": SECRETO}, _deps(lanzar=lanzados.append))
+    r = _crudo(app.test_client(), ruta, cuerpo, ctype=ctype)
+    assert r.status_code in (200, 400)
+    assert lanzados == []
+
+
+def test_interactions_descarta_reintentos():
+    lanzados = []
+    app = crear_app({"slack_signing_secret": SECRETO},
+                    _deps(lanzar=lambda p: lanzados.append(p) or {"run_id": 1}))
+    r = _post(app.test_client(), "/slack/interactions",
+              {"type": "block_actions", "actions": [
+                  {"action_id": "ejecutar", "value": VALOR_OK}]}, retry=1)
+    assert r.status_code == 200
+    assert lanzados == []
+
+
+@pytest.mark.parametrize("valor", ["basura", "", "{}", '{"id": "x"}',
+                                   json.dumps({"id": "y", "a": "lanzar_lote", "p": {}}),
+                                   json.dumps({"id": "z", "a": "lanzar_lote",
+                                               "p": {"cantidad": "10", "canales": ["tiktok"]}})])
+def test_value_invalido_no_lanza_y_responde_negativa(valor):
+    lanzados, enviados = [], []
+    app = crear_app({"slack_signing_secret": SECRETO},
+                    _deps(lanzar=lambda p: lanzados.append(p),
+                          responder=lambda *a, **k: enviados.append(a)))
+    _post(app.test_client(), "/slack/interactions", {"type": "block_actions", "actions": [
+        {"action_id": "ejecutar", "value": valor}]})
+    assert lanzados == []
+    assert "ya no es v" in str(enviados)
+    assert "Ejecutar" not in str(enviados)
+
+
+def test_responder_se_llama_fuera_del_candado():
+    # Un responder lento (la negativa de «ya se ejecuto») no debe bloquear
+    # otros clics: con responder dentro del candado el tercer clic no llega.
+    import threading
+    lento_dentro, soltar, tercero = threading.Event(), threading.Event(), threading.Event()
+    n = []
+
+    def responder(*a, **k):
+        if "ya se ejecuto" in a[1]:
+            n.append(1)
+            if len(n) == 1:
+                lento_dentro.set()
+                soltar.wait(5)
+            else:
+                tercero.set()
+
+    app = crear_app({"slack_signing_secret": SECRETO}, _deps(responder=responder))
+    c = app.test_client()
+    pl = {"type": "block_actions", "actions": [{"action_id": "ejecutar", "value": VALOR_OK}]}
+    _post(c, "/slack/interactions", pl)
+    t = threading.Thread(target=lambda: _post(c, "/slack/interactions", pl))
+    t.start()
+    assert lento_dentro.wait(5)
+    _post(c, "/slack/interactions", pl)
+    assert tercero.wait(1)
+    soltar.set()
+    t.join()
+
+
+def test_predeterminados_ilegibles_se_avisa_en_la_tarjeta(caplog):
+    enviados = []
+
+    def leer_job():
+        raise RuntimeError("secreto-xyz")
+
+    app = crear_app({"slack_signing_secret": SECRETO},
+                    _deps(interpretar=lambda t: {"accion": "lanzar_lote",
+                                                 "parametros": {"cantidad": 1,
+                                                                "canales": ["tiktok"]}},
+                          leer_job=leer_job,
+                          responder=lambda *a, **k: enviados.append(a)))
+    with caplog.at_level("ERROR", logger="slackbot"):
+        _post(app.test_client(), "/slack/events",
+              {"type": "event_callback", "event": {"text": "x", "channel": "C1"}})
+    assert "Ejecutar" in str(enviados)
+    assert "no pude leer los valores por defecto" in str(enviados).lower()
+    assert "RuntimeError" in caplog.text
+    assert "secreto-xyz" not in caplog.text
+
+
+def test_respuesta_fallida_tras_lanzar_deja_log_con_run_id(caplog):
+    def responder(*a, **k):
+        raise ConnectionError("token-abc")
+
+    app = crear_app({"slack_signing_secret": SECRETO},
+                    _deps(lanzar=lambda p: {"run_id": 4242, "run_page_url": "u"},
+                          responder=responder))
+    with caplog.at_level("ERROR", logger="slackbot"):
+        _post(app.test_client(), "/slack/interactions",
+              {"type": "block_actions", "actions": [
+                  {"action_id": "ejecutar", "value": VALOR_OK}]})
+    assert "4242" in caplog.text and "lanzada" in caplog.text
+    assert "ConnectionError" in caplog.text
+    assert "token-abc" not in caplog.text
+
+
+def test_orden_sin_accion_responde_no_entendido():
+    enviados = []
+    app = crear_app({"slack_signing_secret": SECRETO},
+                    _deps(interpretar=lambda t: {"parametros": {}},
+                          responder=lambda *a, **k: enviados.append(a)))
+    _post(app.test_client(), "/slack/events",
+          {"type": "event_callback", "event": {"text": "x", "channel": "C1"}})
+    assert "No entendi" in str(enviados)
