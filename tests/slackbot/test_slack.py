@@ -15,7 +15,7 @@ def test_la_tarjeta_muestra_lo_entendido():
         valor_boton="abc123",
     )
     texto = _textos(bloques)
-    assert "3" in texto
+    assert "Cantidad: 3" in texto
     assert "motivacion" in texto
     assert "100000" in texto
 
@@ -82,7 +82,7 @@ def test_estado_muestra_pendientes_con_motivo_y_filas_de_canal():
 
 def test_estado_con_todo_vacio_devuelve_texto_util():
     texto = texto_estado_videos({"en_inbox": [], "pendientes": []}, {})
-    assert texto.strip()
+    assert texto == "No hay videos en el inbox, ni pendientes, ni registros por canal."
 
 
 def test_resultado_incluye_el_enlace():
@@ -97,3 +97,70 @@ def test_resultado_nombra_las_tareas_fallidas():
                              "run_page_url": "u",
                              "tareas_fallidas": ["publicar_facebook"]})
     assert "publicar_facebook" in texto
+
+
+def test_resultado_sin_enlace_no_revienta_ni_dice_none():
+    texto = texto_resultado({"run_id": 1, "estado": "FAILED", "run_page_url": None})
+    assert isinstance(texto, str)
+    assert "None" not in texto
+    assert "FAILED" in texto
+
+
+def test_fila_de_canal_sin_url_no_pinta_none():
+    texto = texto_estado_videos(
+        {"en_inbox": [], "pendientes": []},
+        {"youtube": [{"video_name": "a.mp4", "estado": "ERROR", "url": None}]})
+    assert "a.mp4" in texto
+    assert "None" not in texto
+
+
+def test_pendiente_sin_motivo_no_revienta():
+    texto = texto_estado_videos(
+        {"en_inbox": [], "pendientes": [{"video_name": "b.mp4"}]}, {})
+    assert "b.mp4" in texto
+    assert "None" not in texto
+
+
+def test_lista_o_cadena_vacia_cuenta_como_no_mencionada():
+    bloques = tarjeta_confirmacion(
+        "lanzar_lote", {"cantidad": 1, "hashtags": [], "canales": [], "min_likes": ""},
+        {"hashtags": "fyp", "canales": "tiktok"}, valor_boton="x")
+    texto = " ".join(b["text"]["text"] for b in bloques if b["type"] == "section")
+    assert "Hashtags:" not in texto and "Canales:" not in texto
+    lineas = [l for b in bloques if b["type"] == "section"
+              for l in b["text"]["text"].splitlines() if l.startswith("•")]
+    assert lineas and not any(l.rstrip().endswith(":") for l in lineas)
+    assert "hashtags: fyp (por defecto)" in texto
+    assert "canales: tiktok (por defecto)" in texto
+    assert "min_likes" in texto
+
+
+def test_parametro_desconocido_se_muestra():
+    bloques = tarjeta_confirmacion(
+        "lanzar_lote", {"cantidad": 1, "dias": 7, "canales": ["tiktok"]}, {},
+        valor_boton="x")
+    assert "dias: 7" in _textos(bloques)
+
+
+def test_recorte_exactamente_max_lista_no_avisa():
+    texto = texto_estado_videos(
+        {"en_inbox": [f"v{i}.mp4" for i in range(MAX_LISTA)], "pendientes": []}, {})
+    assert f"v{MAX_LISTA - 1}.mp4" in texto
+    assert "más" not in texto
+
+
+def test_recorte_con_un_elemento_de_mas_dice_y_1_mas():
+    texto = texto_estado_videos(
+        {"en_inbox": [f"v{i}.mp4" for i in range(MAX_LISTA + 1)], "pendientes": []}, {})
+    assert "y 1 más" in texto
+    assert f"v{MAX_LISTA}.mp4" not in texto
+
+
+def test_pendientes_y_filas_usan_el_mismo_recorte():
+    pendientes = [{"video_name": f"p{i}.mp4", "motivo": "m"} for i in range(20)]
+    filas = [{"video_name": f"f{i}.mp4", "estado": "OK", "url": "u"} for i in range(20)]
+    texto = texto_estado_videos({"en_inbox": [], "pendientes": pendientes},
+                                {"youtube": filas})
+    assert f"p{MAX_LISTA - 1}.mp4" in texto and f"p{MAX_LISTA}.mp4" not in texto
+    assert f"f{MAX_LISTA - 1}.mp4" in texto and f"f{MAX_LISTA}.mp4" not in texto
+    assert texto.count("y 5 más") == 2
