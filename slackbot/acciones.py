@@ -12,6 +12,8 @@ quitan las tareas de los canales que no se pidieron.
 import copy
 from typing import Any
 
+from slackbot.nombres import canonico
+
 JOB_LOTES = 638404369584915
 
 # Tarea del job que publica en cada canal. TikTok no tiene tarea propia de
@@ -115,3 +117,55 @@ def lanzar(cliente, parametros: dict) -> dict:
         # el enlace, no la corrida.
         run_page_url = None
     return {"run_id": run_id, "run_page_url": run_page_url}
+
+
+# Estados de `tiktok.bronze.tiktok_uploads` que cuentan como subido: llego al
+# inbox (SEND_TO_USER_INBOX) o se publico de verdad (PUBLISH_COMPLETE).
+# SKIPPED_INBOX_FULL no se intento por cupo y no cuenta.
+ESTADOS_OK = frozenset({"SEND_TO_USER_INBOX", "PUBLISH_COMPLETE"})
+
+
+def clasificar_tiktok(generados: list[dict], subidas: list[dict]) -> dict:
+    """Cruza lo generado con lo que llego a TikTok.
+
+    Devuelve ``{"en_inbox": [str], "pendientes": [{"video_name", "motivo"}]}``.
+    Los nombres se comparan con ``canonico`` en ambos lados, para que
+    ``x_v2.mp4`` y ``x.mp4`` sean el mismo video.
+
+    Si un video tiene varias filas en ``subidas`` y alguna esta en
+    ``ESTADOS_OK``, cuenta como subido aunque otras filas sean fallos (p. ej.
+    un SKIPPED de ayer y un PUBLISH_COMPLETE de hoy). Si ninguna esta en
+    ``ESTADOS_OK``, el motivo sale de la primera fila en orden de entrada.
+    """
+    por_nombre: dict[str, list[dict]] = {}
+    for fila in subidas:
+        por_nombre.setdefault(canonico(fila.get("video_name")), []).append(fila)
+
+    en_inbox: list[str] = []
+    pendientes: list[dict] = []
+    for generado in generados:
+        nombre = canonico(generado.get("video_name"))
+        filas = por_nombre.get(nombre, [])
+        if any(f.get("status") in ESTADOS_OK for f in filas):
+            en_inbox.append(nombre)
+            continue
+        if not filas:
+            motivo = "sin registro"
+        else:
+            primera = filas[0]
+            motivo = primera.get("fail_reason") or primera.get("status") or "desconocido"
+        pendientes.append({"video_name": nombre, "motivo": motivo})
+
+    return {"en_inbox": en_inbox, "pendientes": pendientes}
+
+
+def agrupar_por_canal(filas: list[dict]) -> dict[str, list[dict]]:
+    """Agrupa las filas por su campo ``canal``, preservando el orden de entrada.
+
+    Solo aparecen los canales presentes en ``filas``; no se inventan canales
+    vacios (en particular TikTok, que no tiene filas en ``distribucion_video``).
+    """
+    grupos: dict[str, list[dict]] = {}
+    for fila in filas:
+        grupos.setdefault(fila["canal"], []).append(fila)
+    return grupos
