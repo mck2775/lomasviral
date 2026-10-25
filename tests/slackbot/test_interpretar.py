@@ -201,3 +201,55 @@ def test_el_motivo_acota_el_mensaje_del_proveedor():
 def test_el_motivo_admite_el_error_como_objeto_o_como_texto():
     assert "cuota" in _motivo(_HTTPError(429, {"error": {"code": 429, "message": "cuota"}}))
     assert "cuota" in _motivo(_HTTPError(429, {"error": "cuota"}))
+
+
+# --- Compatibilidad con salida estructurada del proveedor -------------------
+
+
+def _recorrer(esquema):
+    yield esquema
+    for hijo in esquema.get("properties", {}).values():
+        yield from _recorrer(hijo)
+    for clave in ("anyOf",):
+        for hijo in esquema.get(clave, []):
+            yield from _recorrer(hijo)
+    if "items" in esquema:
+        yield from _recorrer(esquema["items"])
+
+
+def test_ningun_tipo_es_una_lista():
+    """Regresion del HTTP 400 «Provider returned error» en el smoke test real.
+    `"type": ["integer", "null"]` es JSON Schema valido y los dobles de test lo
+    aceptaban, pero Anthropic lo rechaza en salida estructurada y la peticion
+    entera falla. Lo opcional va con `anyOf` + `{"type": "null"}`."""
+    for nodo in _recorrer(ESQUEMA):
+        if "type" in nodo:
+            assert not isinstance(nodo["type"], list), nodo
+
+
+def test_lo_opcional_se_expresa_con_anyof_y_null():
+    for nodo in _recorrer(ESQUEMA):
+        if "anyOf" in nodo:
+            assert {"type": "null"} in nodo["anyOf"], nodo
+
+
+def test_el_enum_no_mezcla_null():
+    """`enum: [..., None]` mete un null dentro de un enum de strings; el
+    proveedor lo rechaza. Lo opcional ya lo cubre `anyOf`."""
+    for nodo in _recorrer(ESQUEMA):
+        if "enum" in nodo:
+            assert None not in nodo["enum"], nodo
+
+
+def test_todos_los_campos_de_parametros_son_required():
+    """El modo estricto del proveedor exige que `required` nombre todas las
+    claves de `properties`; si falta una, la peticion se rechaza."""
+    props = ESQUEMA["properties"]["parametros"]
+    assert set(props["required"]) == set(props["properties"])
+
+
+def test_sin_rangos_en_el_esquema():
+    """Los rangos se aplican en `validar`, no en el esquema: el modo estricto
+    del proveedor no los admite, y ademas el codigo es la garantia real."""
+    for nodo in _recorrer(ESQUEMA):
+        assert "minimum" not in nodo and "maximum" not in nodo, nodo

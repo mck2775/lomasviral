@@ -26,6 +26,23 @@ CANALES = ("tiktok", "youtube", "facebook")
 ACCIONES_CONSULTA = ("consultar_estado", "listar_pendientes", "estado_videos")
 ACCIONES = ("lanzar_lote", *ACCIONES_CONSULTA, "no_entendido")
 
+def _nulo(esquema: dict) -> dict:
+    """Hace opcional un tipo combinando con `null` mediante `anyOf`.
+
+    No se usa `"type": ["integer", "null"]`, que es JSON Schema valido pero el
+    proveedor rechaza en salida estructurada: la peticion entera falla con
+    HTTP 400. `anyOf` con `{"type": "null"}` si pasa.
+    """
+    return {"anyOf": [esquema, {"type": "null"}]}
+
+
+_ENTERO = {"type": "integer"}
+_TEXTO = {"type": "string"}
+
+# Subconjunto estricto: todos los campos en `required` y `anyOf` para lo
+# opcional. Los rangos (minimum/maximum) NO van aqui a proposito: el proveedor
+# no los admite en modo estricto y `validar` ya los aplica en codigo, que es
+# donde de verdad se garantizan.
 ESQUEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
@@ -33,23 +50,23 @@ ESQUEMA: dict[str, Any] = {
         "parametros": {
             "type": "object",
             "properties": {
-                "cantidad": {"type": ["integer", "null"], "minimum": 1, "maximum": MAX_CANTIDAD},
-                "hashtags": {"type": ["array", "null"], "items": {"type": "string"}},
-                "min_likes": {"type": ["integer", "null"], "minimum": 0, "maximum": MAX_LIKES},
-                "top_n": {"type": ["integer", "null"], "minimum": 1, "maximum": MAX_TOP_N},
-                "usar_apify": {"type": ["boolean", "null"]},
-                "canales": {
-                    "type": ["array", "null"],
-                    "items": {"type": "string", "enum": list(CANALES)},
-                },
+                "cantidad": _nulo(_ENTERO),
+                "hashtags": _nulo({"type": "array", "items": _TEXTO}),
+                "min_likes": _nulo(_ENTERO),
+                "top_n": _nulo(_ENTERO),
+                "usar_apify": _nulo({"type": "boolean"}),
+                "canales": _nulo({"type": "array",
+                                  "items": {"type": "string", "enum": list(CANALES)}}),
                 # Parametros de las acciones de consulta. Van en el mismo
                 # objeto porque `additionalProperties: False` impediria al
                 # modelo emitirlos si no estuvieran declarados aqui.
-                "run_id": {"type": ["string", "null"]},
-                "max": {"type": ["integer", "null"], "minimum": 1, "maximum": MAX_PENDIENTES},
-                "desde": {"type": ["string", "null"]},
-                "canal": {"type": ["string", "null"], "enum": [*CANALES, None]},
+                "run_id": _nulo(_TEXTO),
+                "max": _nulo(_ENTERO),
+                "desde": _nulo(_TEXTO),
+                "canal": _nulo({"type": "string", "enum": list(CANALES)}),
             },
+            "required": ["cantidad", "hashtags", "min_likes", "top_n", "usar_apify",
+                         "canales", "run_id", "max", "desde", "canal"],
             "additionalProperties": False,
         },
     },
