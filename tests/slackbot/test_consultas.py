@@ -145,3 +145,66 @@ def test_accion_desconocida_lanza_valueerror():
     with pytest.raises(ValueError):
         consultas.consultar_datos(_Cliente(), "consultar_estado", {},
                                   warehouse_id="wh1")
+
+
+# --- Sentencias que no terminan dentro del wait_timeout ---------------------
+
+
+class _ClientePendiente:
+    """Devuelve los estados de la lista, uno por llamada; el ultimo se repite."""
+
+    def __init__(self, estados, columnas=("video_name",), datos=(("a.mp4",),)):
+        self._estados = list(estados)
+        self._columnas, self._datos = columnas, datos
+        self._i = 0
+        self.sondeos = 0
+        self.statement_execution = self
+
+    def _siguiente(self, dato):
+        estado = self._estados[min(self._i, len(self._estados) - 1)]
+        self._i += 1
+        r = _respuesta(list(self._columnas), self._datos, estado=estado)
+        r.statement_id = "s1"
+        return r
+
+    def execute_statement(self, **_kw):
+        return self._siguiente(True)
+
+    def get_statement(self, statement_id):
+        self.sondeos += 1
+        return self._siguiente(False)
+
+
+def _reloj(pasos):
+    it = iter(pasos)
+    return lambda: next(it)
+
+
+def test_una_consulta_pendiente_se_sondea_hasta_succeeded():
+    """Regresion del smoke test real: la primera consulta tras un rato parado
+    daba RuntimeError porque el warehouse serverless arranca en frio y no
+    termina dentro de los 30 s de wait_timeout."""
+    c = _ClientePendiente(["PENDING", "RUNNING", "SUCCEEDED"])
+    dormido = []
+    filas = consultas.ejecutar(c, "SELECT 1", [], "wh", esperar=dormido.append,
+                               reloj=_reloj([0, 1, 2, 3, 4]))
+    assert filas == [{"video_name": "a.mp4"}]
+    assert c.sondeos >= 2
+    assert len(dormido) == c.sondeos
+
+
+def test_si_nunca_termina_falla_diciendo_el_estado():
+    c = _ClientePendiente(["PENDING"])
+    with pytest.raises(RuntimeError, match="PENDING"):
+        consultas.ejecutar(c, "SELECT 1", [], "wh", esperar=lambda _s: None,
+                           reloj=_reloj([0, 60, 200]))
+
+
+def test_un_estado_final_distinto_no_se_sondea():
+    """FAILED o CANCELED no mejoran esperando: se falla al instante."""
+    c = _ClientePendiente(["FAILED"])
+    dormido = []
+    with pytest.raises(RuntimeError, match="FAILED"):
+        consultas.ejecutar(c, "SELECT 1", [], "wh", esperar=dormido.append,
+                           reloj=_reloj([0, 1]))
+    assert dormido == [] and c.sondeos == 0

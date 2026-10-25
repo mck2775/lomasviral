@@ -163,10 +163,27 @@ class Nucleo:
                 datos = self.deps["consultar"](accion=accion, parametros=parametros)
                 texto_resp = texto_consulta(accion, datos, parametros)
             except Exception as e:
-                log.error("consultar fallo: %s", type(e).__name__)
-                responder(canal, "No pude hacer la consulta "
-                                 f"({type(e).__name__}). Revisa el identificador "
-                                 "de la corrida e intentalo de nuevo.")
+                # El detalle va al log; a Slack solo el tipo. El consejo cambia
+                # segun la accion: hablar del «identificador de la corrida» ante
+                # un fallo de SQL manda a la persona a mirar donde no esta el
+                # problema.
+                # Solo el mensaje de NUESTROS RuntimeError, que lleva estados y
+                # tipos y nunca valores ni SQL: es lo que separa «faltan
+                # permisos» de «el warehouse tardo». El de una excepcion ajena
+                # (el SDK) no se registra, porque no controlamos que contiene.
+                detalle = ""
+                if type(e) is RuntimeError:
+                    detalle = f": {e}"
+                log.error("consultar fallo (%s): %s%s", accion,
+                          type(e).__name__, detalle)
+                if accion == "consultar_estado":
+                    ayuda = "Revisa el identificador de la corrida."
+                else:
+                    ayuda = ("No pude leer las tablas del pipeline. "
+                             "Puede faltar permiso o tardar el warehouse; "
+                             "revisa el log de la app.")
+                responder(canal, f"No pude hacer la consulta "
+                                 f"({type(e).__name__}). {ayuda}")
                 return
             responder(canal, texto_resp)
 

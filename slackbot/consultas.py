@@ -14,6 +14,7 @@ y URLs publicas.
 
 import logging
 import os
+import time
 
 log = logging.getLogger("slackbot")
 
@@ -63,11 +64,24 @@ def _estado(respuesta) -> str:
     return str(getattr(estado, "value", estado) or "")
 
 
-def ejecutar(cliente, sql: str, parametros: list[dict], warehouse_id: str) -> list[dict]:
+# Estados de una sentencia que todavia puede terminar bien.
+_EN_CURSO = ("PENDING", "RUNNING")
+# Tope de espera total. El `wait_timeout` de execute_statement es de 30 s y un
+# warehouse serverless en frio tarda mas en arrancar: sin esta espera, la
+# primera consulta tras un rato parado fallaba siempre.
+ESPERA_MAX_SQL = 120.0
+SONDEO_SQL = 1.0
+
+
+def ejecutar(cliente, sql: str, parametros: list[dict], warehouse_id: str,
+             esperar=time.sleep, reloj=time.monotonic,
+             espera_max: float = ESPERA_MAX_SQL) -> list[dict]:
     """Ejecuta una consulta y devuelve sus filas como dicts.
 
-    Lanza ``RuntimeError`` si el estado no es SUCCEEDED. El mensaje lleva el
-    estado, nunca los valores de los parametros.
+    Si la sentencia queda en ``PENDING``/``RUNNING`` al agotarse el
+    ``wait_timeout``, se sondea hasta ``espera_max`` segundos. Lanza
+    ``RuntimeError`` si no llega a SUCCEEDED. El mensaje lleva el estado,
+    nunca los valores de los parametros.
     """
     respuesta = cliente.statement_execution.execute_statement(
         warehouse_id=warehouse_id,
@@ -75,6 +89,10 @@ def ejecutar(cliente, sql: str, parametros: list[dict], warehouse_id: str) -> li
         parameters=parametros,
         wait_timeout="30s",
     )
+    limite = reloj() + espera_max
+    while _estado(respuesta) in _EN_CURSO and reloj() < limite:
+        esperar(SONDEO_SQL)
+        respuesta = cliente.statement_execution.get_statement(respuesta.statement_id)
     estado = _estado(respuesta)
     if estado != "SUCCEEDED":
         raise RuntimeError(f"sql: {estado or 'sin estado'}")
@@ -90,7 +108,12 @@ def id_warehouse(cliente) -> str:
     fijado = os.environ.get(VARIABLE_WAREHOUSE)
     if fijado:
         return fijado
-    primero = next(iter(cliente.warehouses.list()), None)
+    try:
+        primero = next(iter(cliente.warehouses.list()), None)
+    except Exception as e:
+        # Con el warehouse fijado por entorno este listado no se toca; sin el,
+        # un PermissionDenied aqui significa que el SP no ve ningun warehouse.
+        raise RuntimeError(f"no se pudo listar warehouses: {type(e).__name__}") from None
     if primero is None or not getattr(primero, "id", None):
         raise RuntimeError("no hay SQL warehouse visible para el bot")
     return primero.id
