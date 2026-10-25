@@ -1,6 +1,8 @@
+import logging
+
 import pytest
 
-from slackbot.interpretar import ESQUEMA, interpretar, validar
+from slackbot.interpretar import ESQUEMA, _motivo, interpretar, validar
 
 
 def test_orden_completa_se_extrae():
@@ -131,3 +133,71 @@ def test_top_n_gigante_se_rechaza():
                             "canales": ["tiktok"], "top_n": 10**9}}
     with pytest.raises(ValueError, match="top_n"):
         interpretar("lanza uno", llamar_llm=lambda _t, _e: crudo)
+
+
+# --- Diagnostico del fallo (regresion del «no entendi» mudo) -----------------
+
+
+class _Respuesta:
+    def __init__(self, estado, cuerpo):
+        self.status_code = estado
+        self._cuerpo = cuerpo
+
+    def json(self):
+        return self._cuerpo
+
+
+class _HTTPError(Exception):
+    def __init__(self, estado, cuerpo):
+        super().__init__("boom")
+        self.response = _Respuesta(estado, cuerpo)
+
+
+def test_el_fallo_del_llm_se_registra_con_su_motivo(caplog):
+    """Antes se tragaba la excepcion: «no entendi» era indistinguible de
+    «clave invalida», «modelo inexistente» o «el proveedor rechaza el esquema».
+    Paso de verdad: el bot respondio «No entendi la orden» en Slack y el log de
+    la App no decia absolutamente nada."""
+
+    def revienta(_t, _e):
+        raise _HTTPError(401, {"error": {"message": "No auth credentials found"}})
+
+    with caplog.at_level(logging.DEBUG):
+        assert interpretar("estado de los videos", revienta)["accion"] == "no_entendido"
+    assert "HTTP 401" in caplog.text
+    assert "No auth credentials found" in caplog.text
+    assert "_HTTPError" in caplog.text
+
+
+def test_el_texto_del_usuario_no_acaba_en_el_log(caplog):
+    """El cuerpo del error de OpenRouter puede traer la peticion entera, que
+    incluye el texto escrito por la persona. Solo se loguea el campo error."""
+
+    def revienta(_t, _e):
+        raise _HTTPError(400, {"error": {"message": "bad"}, "echo": "mi frase secreta"})
+
+    with caplog.at_level(logging.DEBUG):
+        interpretar("mi frase secreta", revienta)
+    assert "mi frase secreta" not in caplog.text
+
+
+def test_una_accion_desconocida_deja_rastro(caplog):
+    with caplog.at_level(logging.DEBUG):
+        out = interpretar("x", llamar_llm=lambda _t, _e: {"accion": "volar"})
+    assert out["accion"] == "no_entendido"
+    assert "volar" in caplog.text
+
+
+def test_el_motivo_sin_respuesta_http_no_revienta():
+    assert _motivo(RuntimeError("sin red")) == "sin respuesta HTTP"
+
+
+def test_el_motivo_acota_el_mensaje_del_proveedor():
+    largo = _motivo(_HTTPError(500, {"error": "x" * 5000}))
+    assert len(largo) < 260
+    assert "HTTP 500" in largo
+
+
+def test_el_motivo_admite_el_error_como_objeto_o_como_texto():
+    assert "cuota" in _motivo(_HTTPError(429, {"error": {"code": 429, "message": "cuota"}}))
+    assert "cuota" in _motivo(_HTTPError(429, {"error": "cuota"}))

@@ -11,8 +11,11 @@ Ese llamador DEBE armar la peticion con ``response_format`` de tipo
 respuesta deja de ser determinista y este modulo no puede garantizarlo solo.
 """
 
+import logging
 from collections.abc import Callable
 from typing import Any
+
+log = logging.getLogger("slackbot")
 
 MAX_CANTIDAD = 20
 MAX_LIKES = 10_000_000
@@ -57,6 +60,27 @@ ESQUEMA: dict[str, Any] = {
 
 def _no_entendido() -> dict:
     return {"accion": "no_entendido", "parametros": {}}
+
+
+def _motivo(e: Exception) -> str:
+    """Explicacion corta de un fallo del LLM, sin datos del usuario.
+
+    Solo se extraen el codigo HTTP y el campo ``error`` de OpenRouter, que son
+    diagnosticos del proveedor. El cuerpo completo NO se registra: lleva el
+    ``messages`` de la peticion, o sea el texto que escribio la persona.
+    """
+    respuesta = getattr(e, "response", None)
+    if respuesta is None:
+        return "sin respuesta HTTP"
+    estado = getattr(respuesta, "status_code", "?")
+    try:
+        error = respuesta.json().get("error")
+    except Exception:
+        error = None
+    if isinstance(error, dict):
+        error = error.get("message") or error.get("code")
+    # Acotado: un error del proveedor no debe llenar el log.
+    return f"HTTP {estado}: {str(error)[:200]}" if error else f"HTTP {estado}"
 
 
 def _entero(valor: Any, nombre: str, minimo: int, maximo: int | None) -> int | None:
@@ -154,17 +178,28 @@ def interpretar(texto: str, llamar_llm: Callable[[str, dict], dict]) -> dict:
 
     Un ValueError de ``validar`` se propaga: el llamador decide que responder.
     Un fallo del LLM, o una respuesta sin accion conocida, pide aclaracion.
-    El mensaje de la excepcion del LLM no se devuelve ni se registra.
+
+    El motivo del fallo SI se registra (tipo de excepcion, codigo HTTP y el
+    ``error`` de OpenRouter), porque sin el «no entendi» es indistinguible de
+    «la clave es invalida», «el modelo no existe» o «el proveedor rechaza el
+    esquema». Nunca se registra el mensaje crudo de la excepcion ni la clave:
+    el primero puede arrastrar el cuerpo de la peticion, que lleva el texto del
+    usuario.
     """
     try:
         crudo = llamar_llm(texto, ESQUEMA)
-    except Exception:
+    except Exception as e:
+        log.error("el LLM fallo (%s): %s", type(e).__name__, _motivo(e))
         return _no_entendido()
 
     if not isinstance(crudo, dict):
+        log.warning("el LLM devolvio %s, no un objeto", type(crudo).__name__)
         return _no_entendido()
     accion = crudo.get("accion")
     if accion not in ACCIONES:
+        # El valor viene del modelo y no del usuario, pero se acota: se nombra
+        # igualmente porque sin el, un esquema mal enviado no se distingue.
+        log.warning("el LLM devolvio una accion desconocida: %r", accion)
         return _no_entendido()
 
     parametros = crudo.get("parametros")

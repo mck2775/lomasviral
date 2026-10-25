@@ -83,3 +83,21 @@ def test_enviar_slack_y_llm_usan_secretos_de_la_instancia():
     assert vistos[0]["headers"]["Authorization"] == "Bearer tok"
     assert n.llamar_llm_openrouter("m", "t", {}, post=lambda u, **kw: vistos.append(kw) or R()) == {}
     assert vistos[1]["headers"]["Authorization"] == "Bearer k"
+
+
+def test_el_prompt_nombra_todas_las_acciones_del_esquema():
+    """Regresion del smoke test real: «estado de los videos» devolvio
+    «No entendi la orden». El prompt de sistema no describia ninguna accion,
+    asi que el modelo solo tenia los nombres del enum para adivinar. Si se
+    anade una accion al esquema y no al prompt, el bot vuelve a no entenderla."""
+    from slackbot import interpretar as interp
+    from slackbot.nucleo import INSTRUCCION
+
+    for accion in interp.ACCIONES:
+        assert accion in INSTRUCCION, accion
+
+
+def test_el_prompt_indica_que_no_se_inventen_parametros():
+    from slackbot.nucleo import INSTRUCCION
+
+    assert "null" in INSTRUCCION

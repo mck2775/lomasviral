@@ -24,8 +24,29 @@ log = logging.getLogger("slackbot")
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 INSTRUCCION = (
-    "Convierte la orden del usuario en una accion del bot de videos. "
-    "Responde solo con el JSON del esquema. Si no esta claro, accion no_entendido."
+    "Conviertes ordenes en espanol (o ingles) sobre un pipeline de videos "
+    "cortos en una accion del bot. Responde SOLO con el JSON del esquema.\n"
+    "\n"
+    "Acciones:\n"
+    "- lanzar_lote: producir un lote nuevo de videos. Exige 'cantidad'. "
+    "Ej.: «hazme 5 videos», «lanza un lote de 3 para tiktok».\n"
+    "- consultar_estado: estado de una corrida del job. Parametro opcional "
+    "'run_id'. Ej.: «como va la corrida», «estado del job».\n"
+    "- listar_pendientes: guiones generados que aun no se han subido. "
+    "Ej.: «que hay pendiente», «que videos faltan por subir».\n"
+    "- estado_videos: videos ya subidos y su resultado por canal. Parametros "
+    "opcionales 'desde' (AAAA-MM-DD) y 'canal'. "
+    "Ej.: «estado de los videos», «como van los videos», «que se subio hoy a "
+    "tiktok», «resumen de los videos».\n"
+    "- no_entendido: solo si la frase no es una orden sobre videos, o no se "
+    "puede mapear a ninguna de las anteriores con seguridad.\n"
+    "\n"
+    "Ante la duda entre no_entendido y una consulta, prefiere la consulta: "
+    "preguntar por videos es siempre estado_videos o listar_pendientes, segun "
+    "se refiera a lo ya publicado o a lo que falta. Usa no_entendido solo para "
+    "saludos, charla o temas ajenos al pipeline.\n"
+    "En 'parametros' incluye solo lo que el usuario haya dicho; el resto va "
+    "como null. No inventes valores."
 )
 
 
