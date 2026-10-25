@@ -135,7 +135,9 @@ def clasificar_tiktok(generados: list[dict], subidas: list[dict]) -> dict:
     Si un video tiene varias filas en ``subidas`` y alguna esta en
     ``ESTADOS_OK``, cuenta como subido aunque otras filas sean fallos (p. ej.
     un SKIPPED de ayer y un PUBLISH_COMPLETE de hoy). Si ninguna esta en
-    ``ESTADOS_OK``, el motivo sale de la primera fila en orden de entrada.
+    ``ESTADOS_OK``, el motivo sale de la primera fila en orden de entrada; por
+    eso el llamador debe ordenar ``subidas`` por fecha descendente, o el
+    motivo mostrado puede ser el de un intento viejo.
     """
     por_nombre: dict[str, list[dict]] = {}
     for fila in subidas:
