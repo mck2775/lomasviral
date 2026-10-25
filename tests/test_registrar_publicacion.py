@@ -7,6 +7,7 @@ ejecuta solo ese tramo (el notebook sigue siendo desplegable de forma autonoma).
 
 import importlib.util
 import re
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -75,6 +76,35 @@ def test_estado_desconocido_con_motivo_es_fallido():
 def test_estado_desconocido_sin_motivo_no_inventa_exito():
     assert NB["estado_unificado"]("EN_CURSO") == "DESCONOCIDO"
     assert NB["estado_unificado"](None) == "DESCONOCIDO"
+
+
+# --- clave de intento (Ruling 19) -------------------------------------------
+
+def test_clave_intento_separa_reintentos_del_mismo_video():
+    # Es el caso real: 3 filas de tiktok_uploads con el mismo run_id 'unknown'.
+    claves = {NB["clave_intento"](t) for t in
+              (datetime(2026, 10, 24, 22, 2, 40, 817000),
+               datetime(2026, 10, 25, 3, 26, 56, 213000))}
+    assert len(claves) == 2
+
+
+def test_clave_intento_sin_marca_es_cadena_vacia():
+    # Constante para distribucion_video: el MERGE actualiza, no inserta.
+    assert NB["clave_intento"](None) == ""
+    assert NB["clave_intento"]("") == ""
+
+
+def test_clave_intento_formato_coincide_con_el_de_spark():
+    marca = datetime(2026, 10, 24, 22, 2, 40, 817000)
+    assert NB["clave_intento"](marca) == marca.strftime(NB["FORMATO_INTENTO"])
+    # Spark usa 'yyyy-MM-dd HH:mm:ss.SSSSSS': seis digitos de fraccion.
+    assert NB["FORMATO_INTENTO"] == "%Y-%m-%d %H:%M:%S.%f"
+
+
+def test_el_merge_usa_la_clave_de_cuatro_columnas():
+    src = (ROOT / "registrar_publicacion.py").read_text(encoding="utf-8")
+    on = src.split("MERGE INTO")[1].split("WHEN MATCHED")[0]
+    assert "clave_intento" in on
 
 
 # --- jobs/agregar_registrar_publicacion.py ----------------------------------
