@@ -1,6 +1,7 @@
 # Log de publicación en gold
 
-**Estado:** diseñado, pendiente de implementar.
+**Estado:** implementado (`registrar_publicacion.py`, commits `80f267e`, `b503d3c`
+y `4e1767f`). El notebook no se ha aplicado todavía al job de Databricks.
 **Petición del usuario, literal:** «quiero que al finalizar se guarde en una
 tabla de gold, una tabla de logs que contenga detalles si se subio el video y
 a que red social para tener un tracking».
@@ -78,6 +79,13 @@ tiene que conocer el dialecto de cada API.
 | `PUBLICADO_PRIVADO` | `PUBLICADO_PRIVADO` | Subido pero privado: YouTube sin auditar |
 | `EN_BORRADOR` | `SEND_TO_USER_INBOX` | Aparcado en el inbox de TikTok, falta publicarlo a mano |
 | `SALTADO` | `SKIPPED_CUOTA`, `SKIPPED_INBOX_FULL` | No se intentó por cupo |
+| `DESCONOCIDO` | cualquier literal no mapeado, sin motivo de fallo | No se sabe qué ocurrió |
+
+Un literal fuera de la tabla (`start_400`, `EN_CURSO`…) se registra como
+`FALLIDO` si trae motivo de fallo, y como `DESCONOCIDO` si no. `DESCONOCIDO` no
+inventa un éxito; es preferible a adivinar. `estado_origen` conserva siempre el
+literal, así que un valor nuevo se puede añadir al vocabulario más adelante sin
+haber perdido la información.
 | `FALLIDO` | `FALLIDO` | Se intentó y falló |
 
 `estado_origen` conserva el literal para poder depurar sin perder información.
@@ -89,7 +97,7 @@ Un notebook nuevo, `registrar_publicacion`, al final del DAG justo antes de
 
 ```
 distribucion_video  ──┐
-                      ├──> normalizar estado ──> MERGE sobre (video_name, canal, run_id)
+                      ├──> normalizar estado ──> MERGE sobre (video_name, canal, run_id, clave_intento)
 tiktok_uploads      ──┤
 guiones_usados      ──┘   (para saber qué se generó y con qué nombre canónico)
 ```

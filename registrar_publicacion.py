@@ -317,8 +317,14 @@ try:
         print(f"  {r['canal']:9} {r['estado']:18} {r['count']}")
     salida = "ok"
 except Exception as exc:
-    # La publicacion ya ocurrio: se pierde solo el registro. No se relanza.
+    # La publicacion ya ocurrio: se pierde solo el registro. No se relanza el
+    # DAG. La tarea queda en verde a proposito, asi que el aviso va por partida
+    # doble: al log de la tarea y al mensaje final, que es lo que se ve en la UI.
     print(f"ERROR registrando en {LOG} ({type(exc).__name__}): {exc}")
     salida = "error_log"
+
+if salida != "ok":
+    print(f"ATENCION: la publicacion ocurrio pero {LOG} no se actualizo. "
+          f"Reejecuta el cierre para reconstruir la tabla; el MERGE es idempotente.")
 
 dbutils.notebook.exit(salida)
