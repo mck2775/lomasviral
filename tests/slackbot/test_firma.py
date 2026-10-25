@@ -31,9 +31,22 @@ def test_firma_con_secreto_distinto_falla():
 
 
 def test_timestamp_viejo_falla_aunque_el_hmac_sea_correcto():
-    # Review Focus #5: fuera de la ventana de 5 minutos no vale.
+    # Fuera de la ventana de 5 minutos no vale, aunque el HMAC sea correcto.
     ts = str(int(AHORA - 301))
     assert not firma_valida(SECRETO, ts, CUERPO, firmar(ts, CUERPO), ahora=AHORA)
+
+
+def test_el_limite_exacto_de_la_ventana_pasa():
+    # 300 s justos está dentro; 301 no. Sin este caso, cambiar ">" por ">="
+    # pasaría inadvertido.
+    ts = str(int(AHORA - 300))
+    assert firma_valida(SECRETO, ts, CUERPO, firmar(ts, CUERPO), ahora=AHORA)
+
+
+def test_cabecera_ausente_no_lanza():
+    # La ruta de Flask recibe None si Slack no manda la cabecera.
+    assert not firma_valida(SECRETO, None, CUERPO, "v0=x", ahora=AHORA)
+    assert not firma_valida(None, str(int(AHORA)), CUERPO, "v0=x", ahora=AHORA)
 
 
 def test_timestamp_del_futuro_falla():

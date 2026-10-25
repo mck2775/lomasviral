@@ -21,7 +21,8 @@ def firma_valida(
     """Devuelve True solo si la firma cuadra y el timestamp esta en ventana.
 
     Cualquier entrada mal formada devuelve False; nunca lanza excepciones
-    ni incluye el secreto en mensajes.
+    ni incluye el secreto en mensajes. Tambien cubre TypeError, para que una
+    cabecera ausente (None) no tumbe la ruta que llama.
     """
     if ahora is None:
         ahora = time.time()
@@ -32,5 +33,7 @@ def firma_valida(
         base = f"v0:{timestamp}:".encode() + cuerpo
         esperada = "v0=" + hmac.new(secret.encode(), base, hashlib.sha256).hexdigest()
         return hmac.compare_digest(esperada.encode(), firma.encode())
-    except ValueError:
+    except (ValueError, TypeError, AttributeError):
+        # TypeError/AttributeError: una cabecera ausente llega como None y no
+        # tiene .encode(). ValueError: el timestamp no es numerico.
         return False
