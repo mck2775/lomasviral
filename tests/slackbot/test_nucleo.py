@@ -1,6 +1,6 @@
 import json
 
-import pytest
+
 
 from slackbot.nucleo import Nucleo
 
@@ -26,6 +26,8 @@ def test_atender_no_entendido_responde():
     n, enviados, _ = _nucleo()
     n.atender("hola", "C1")
     assert enviados and enviados[0][0] == "C1"
+    # Sin esto el test pasaba con cualquier respuesta, incluso una vacia.
+    assert "no entend" in enviados[0][1].lower()
 
 
 def test_ejecutar_un_solo_uso_por_instancia():

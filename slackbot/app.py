@@ -19,7 +19,9 @@ from flask import Flask, jsonify, request
 
 from slackbot import interpretar as interp
 from slackbot.firma import firma_valida
-from slackbot.nucleo import Nucleo, enviar_slack, llamar_llm_openrouter  # noqa: F401
+# enviar_slack y llamar_llm_openrouter se reexportan: main() los usa y los
+# tests existentes los importan desde aqui.
+from slackbot.nucleo import Nucleo, enviar_slack, llamar_llm_openrouter
 
 log = logging.getLogger("slackbot")
 
