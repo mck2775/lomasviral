@@ -1,0 +1,970 @@
+{
+  "duracionSegundos": 71.02,
+  "bloques": [
+    {
+      "nombre": "hook",
+      "inicio": 0.0,
+      "fin": 1.74,
+      "kicker": "amor propio",
+      "declaracion": "",
+      "texto": "¿Cuántas veces te han roto el corazón?"
+    },
+    {
+      "nombre": "open_loop",
+      "inicio": 2.58,
+      "fin": 5.62,
+      "kicker": "la frase",
+      "declaracion": "",
+      "texto": "Hay una frase que lo cambia todo, y no es la que imaginas."
+    },
+    {
+      "nombre": "bloque_1",
+      "inicio": 6.54,
+      "fin": 24.54,
+      "kicker": "el daño",
+      "declaracion": "",
+      "texto": "Cuando alguien te dice 'no me llamen', no está pidiendo silencio. Está pidiendo que dejes de hacerle daño. Porque cada llamada, cada mensaje, cada '¿cómo estás?' se siente como una puñalada. Y lo peor no es el dolor. Lo peor es que sigues esperando que esa persona cambie."
+    },
+    {
+      "nombre": "pattern_interrupt",
+      "inicio": 25.28,
+      "fin": 28.6,
+      "kicker": "el giro",
+      "declaracion": "¿Y SI EL PROBLEMA NO ES ESA PERSONA?",
+      "texto": "Pero espera. ¿Y si el problema no es esa persona?"
+    },
+    {
+      "nombre": "bloque_2",
+      "inicio": 29.16,
+      "fin": 47.22,
+      "kicker": "la verdad",
+      "declaracion": "",
+      "texto": "¿Y si el problema es que tú te acostumbraste a mendigar amor? A aceptar migajas. A creer que si insistes lo suficiente, alguien va a valorarte. Eso no es amor. Eso es dependencia. Y la dependencia no se cura con más llamadas. Se cura con distancia."
+    },
+    {
+      "nombre": "pre_cierre",
+      "inicio": 48.14,
+      "fin": 57.16,
+      "kicker": "la frase",
+      "declaracion": "YA NO TE NECESITO",
+      "texto": "La frase que lo cambia todo es: 'ya no te necesito'. No por orgullo. Porque entendiste que mereces a alguien que no tenga que perderte para valorarte."
+    },
+    {
+      "nombre": "cierre",
+      "inicio": 57.76,
+      "fin": 66.24,
+      "kicker": "suelta",
+      "declaracion": "EL QUE SE VA, QUE SE VAYA",
+      "texto": "No ruegues. No insistas. No te humilles. El que se va, que se vaya. Tú sigue creciendo."
+    },
+    {
+      "nombre": "cta",
+      "inicio": 67.18,
+      "fin": 71.02,
+      "kicker": "compártelo",
+      "declaracion": "",
+      "texto": "Comparte esto con alguien que necesite soltar de una vez."
+    }
+  ],
+  "palabras": [
+    {
+      "inicio": 0.0,
+      "fin": 0.44,
+      "texto": "¿Cuántas"
+    },
+    {
+      "inicio": 0.44,
+      "fin": 0.7,
+      "texto": "veces"
+    },
+    {
+      "inicio": 0.7,
+      "fin": 0.94,
+      "texto": "te"
+    },
+    {
+      "inicio": 0.94,
+      "fin": 1.06,
+      "texto": "han"
+    },
+    {
+      "inicio": 1.06,
+      "fin": 1.32,
+      "texto": "roto"
+    },
+    {
+      "inicio": 1.32,
+      "fin": 1.42,
+      "texto": "el"
+    },
+    {
+      "inicio": 1.42,
+      "fin": 1.74,
+      "texto": "corazón?"
+    },
+    {
+      "inicio": 2.58,
+      "fin": 2.88,
+      "texto": "Hay"
+    },
+    {
+      "inicio": 2.88,
+      "fin": 3.04,
+      "texto": "una"
+    },
+    {
+      "inicio": 3.04,
+      "fin": 3.28,
+      "texto": "frase"
+    },
+    {
+      "inicio": 3.28,
+      "fin": 3.48,
+      "texto": "que"
+    },
+    {
+      "inicio": 3.48,
+      "fin": 3.6,
+      "texto": "lo"
+    },
+    {
+      "inicio": 3.6,
+      "fin": 3.9,
+      "texto": "cambia"
+    },
+    {
+      "inicio": 3.9,
+      "fin": 4.18,
+      "texto": "todo"
+    },
+    {
+      "inicio": 4.18,
+      "fin": 4.6,
+      "texto": "y"
+    },
+    {
+      "inicio": 4.6,
+      "fin": 4.76,
+      "texto": "no"
+    },
+    {
+      "inicio": 4.76,
+      "fin": 4.94,
+      "texto": "es"
+    },
+    {
+      "inicio": 4.94,
+      "fin": 5.04,
+      "texto": "la"
+    },
+    {
+      "inicio": 5.04,
+      "fin": 5.16,
+      "texto": "que"
+    },
+    {
+      "inicio": 5.16,
+      "fin": 5.62,
+      "texto": "imaginas."
+    },
+    {
+      "inicio": 6.54,
+      "fin": 6.84,
+      "texto": "Cuando"
+    },
+    {
+      "inicio": 6.84,
+      "fin": 7.12,
+      "texto": "alguien"
+    },
+    {
+      "inicio": 7.12,
+      "fin": 7.3,
+      "texto": "te"
+    },
+    {
+      "inicio": 7.3,
+      "fin": 7.58,
+      "texto": "dice,"
+    },
+    {
+      "inicio": 7.98,
+      "fin": 8.06,
+      "texto": "no"
+    },
+    {
+      "inicio": 8.06,
+      "fin": 8.16,
+      "texto": "me"
+    },
+    {
+      "inicio": 8.16,
+      "fin": 8.52,
+      "texto": "llamen,"
+    },
+    {
+      "inicio": 8.84,
+      "fin": 8.92,
+      "texto": "no"
+    },
+    {
+      "inicio": 8.92,
+      "fin": 9.14,
+      "texto": "está"
+    },
+    {
+      "inicio": 9.14,
+      "fin": 9.56,
+      "texto": "pidiendo"
+    },
+    {
+      "inicio": 9.56,
+      "fin": 10.04,
+      "texto": "silencio."
+    },
+    {
+      "inicio": 10.9,
+      "fin": 11.18,
+      "texto": "Está"
+    },
+    {
+      "inicio": 11.18,
+      "fin": 11.6,
+      "texto": "pidiendo"
+    },
+    {
+      "inicio": 11.6,
+      "fin": 11.76,
+      "texto": "que"
+    },
+    {
+      "inicio": 11.76,
+      "fin": 12.06,
+      "texto": "dejes"
+    },
+    {
+      "inicio": 12.06,
+      "fin": 12.22,
+      "texto": "de"
+    },
+    {
+      "inicio": 12.22,
+      "fin": 12.6,
+      "texto": "hacerle"
+    },
+    {
+      "inicio": 12.6,
+      "fin": 12.9,
+      "texto": "daño."
+    },
+    {
+      "inicio": 13.6,
+      "fin": 13.94,
+      "texto": "Porque"
+    },
+    {
+      "inicio": 13.94,
+      "fin": 14.22,
+      "texto": "cada"
+    },
+    {
+      "inicio": 14.22,
+      "fin": 14.62,
+      "texto": "llamada,"
+    },
+    {
+      "inicio": 14.96,
+      "fin": 15.12,
+      "texto": "cada"
+    },
+    {
+      "inicio": 15.12,
+      "fin": 15.58,
+      "texto": "mensaje,"
+    },
+    {
+      "inicio": 15.92,
+      "fin": 16.12,
+      "texto": "cada,"
+    },
+    {
+      "inicio": 16.42,
+      "fin": 16.6,
+      "texto": "como"
+    },
+    {
+      "inicio": 16.6,
+      "fin": 16.9,
+      "texto": "estás,"
+    },
+    {
+      "inicio": 17.28,
+      "fin": 17.4,
+      "texto": "se"
+    },
+    {
+      "inicio": 17.4,
+      "fin": 17.7,
+      "texto": "siente"
+    },
+    {
+      "inicio": 17.7,
+      "fin": 17.94,
+      "texto": "como"
+    },
+    {
+      "inicio": 17.94,
+      "fin": 18.18,
+      "texto": "una"
+    },
+    {
+      "inicio": 18.18,
+      "fin": 18.7,
+      "texto": "puñalada."
+    },
+    {
+      "inicio": 19.44,
+      "fin": 19.74,
+      "texto": "Y"
+    },
+    {
+      "inicio": 19.74,
+      "fin": 19.86,
+      "texto": "lo"
+    },
+    {
+      "inicio": 19.86,
+      "fin": 20.16,
+      "texto": "peor"
+    },
+    {
+      "inicio": 20.16,
+      "fin": 20.36,
+      "texto": "no"
+    },
+    {
+      "inicio": 20.36,
+      "fin": 20.56,
+      "texto": "es"
+    },
+    {
+      "inicio": 20.56,
+      "fin": 20.68,
+      "texto": "el"
+    },
+    {
+      "inicio": 20.68,
+      "fin": 20.9,
+      "texto": "dolor."
+    },
+    {
+      "inicio": 21.84,
+      "fin": 22.02,
+      "texto": "Lo"
+    },
+    {
+      "inicio": 22.02,
+      "fin": 22.28,
+      "texto": "peor"
+    },
+    {
+      "inicio": 22.28,
+      "fin": 22.42,
+      "texto": "es"
+    },
+    {
+      "inicio": 22.42,
+      "fin": 22.52,
+      "texto": "que"
+    },
+    {
+      "inicio": 22.52,
+      "fin": 22.84,
+      "texto": "sigues"
+    },
+    {
+      "inicio": 22.84,
+      "fin": 23.22,
+      "texto": "esperando"
+    },
+    {
+      "inicio": 23.22,
+      "fin": 23.5,
+      "texto": "que"
+    },
+    {
+      "inicio": 23.5,
+      "fin": 23.7,
+      "texto": "esa"
+    },
+    {
+      "inicio": 23.7,
+      "fin": 24.14,
+      "texto": "persona"
+    },
+    {
+      "inicio": 24.14,
+      "fin": 24.54,
+      "texto": "cambie."
+    },
+    {
+      "inicio": 25.28,
+      "fin": 25.58,
+      "texto": "Pero"
+    },
+    {
+      "inicio": 25.58,
+      "fin": 25.86,
+      "texto": "espera."
+    },
+    {
+      "inicio": 26.78,
+      "fin": 26.98,
+      "texto": "¿Y"
+    },
+    {
+      "inicio": 26.98,
+      "fin": 27.08,
+      "texto": "si"
+    },
+    {
+      "inicio": 27.08,
+      "fin": 27.2,
+      "texto": "el"
+    },
+    {
+      "inicio": 27.2,
+      "fin": 27.5,
+      "texto": "problema"
+    },
+    {
+      "inicio": 27.5,
+      "fin": 27.8,
+      "texto": "no"
+    },
+    {
+      "inicio": 27.8,
+      "fin": 27.98,
+      "texto": "es"
+    },
+    {
+      "inicio": 27.98,
+      "fin": 28.16,
+      "texto": "esa"
+    },
+    {
+      "inicio": 28.16,
+      "fin": 28.6,
+      "texto": "persona?"
+    },
+    {
+      "inicio": 29.16,
+      "fin": 29.64,
+      "texto": "¿Y"
+    },
+    {
+      "inicio": 29.64,
+      "fin": 29.76,
+      "texto": "si"
+    },
+    {
+      "inicio": 29.76,
+      "fin": 29.88,
+      "texto": "el"
+    },
+    {
+      "inicio": 29.88,
+      "fin": 30.14,
+      "texto": "problema"
+    },
+    {
+      "inicio": 30.14,
+      "fin": 30.42,
+      "texto": "es"
+    },
+    {
+      "inicio": 30.42,
+      "fin": 30.54,
+      "texto": "que"
+    },
+    {
+      "inicio": 30.54,
+      "fin": 30.7,
+      "texto": "tú"
+    },
+    {
+      "inicio": 30.7,
+      "fin": 30.82,
+      "texto": "te"
+    },
+    {
+      "inicio": 30.82,
+      "fin": 31.4,
+      "texto": "acostumbraste"
+    },
+    {
+      "inicio": 31.4,
+      "fin": 31.54,
+      "texto": "a"
+    },
+    {
+      "inicio": 31.54,
+      "fin": 31.92,
+      "texto": "mendigar"
+    },
+    {
+      "inicio": 31.92,
+      "fin": 32.16,
+      "texto": "amor?"
+    },
+    {
+      "inicio": 33.06,
+      "fin": 33.26,
+      "texto": "A"
+    },
+    {
+      "inicio": 33.26,
+      "fin": 33.72,
+      "texto": "aceptar"
+    },
+    {
+      "inicio": 33.72,
+      "fin": 34.24,
+      "texto": "migajas."
+    },
+    {
+      "inicio": 34.94,
+      "fin": 35.28,
+      "texto": "A"
+    },
+    {
+      "inicio": 35.28,
+      "fin": 35.6,
+      "texto": "creer"
+    },
+    {
+      "inicio": 35.6,
+      "fin": 35.7,
+      "texto": "que"
+    },
+    {
+      "inicio": 35.7,
+      "fin": 35.82,
+      "texto": "si"
+    },
+    {
+      "inicio": 35.82,
+      "fin": 36.3,
+      "texto": "insistes"
+    },
+    {
+      "inicio": 36.3,
+      "fin": 36.44,
+      "texto": "lo"
+    },
+    {
+      "inicio": 36.44,
+      "fin": 36.84,
+      "texto": "suficiente,"
+    },
+    {
+      "inicio": 37.34,
+      "fin": 37.54,
+      "texto": "alguien"
+    },
+    {
+      "inicio": 37.54,
+      "fin": 37.82,
+      "texto": "va"
+    },
+    {
+      "inicio": 37.82,
+      "fin": 37.94,
+      "texto": "a"
+    },
+    {
+      "inicio": 37.94,
+      "fin": 38.38,
+      "texto": "valorarte."
+    },
+    {
+      "inicio": 39.18,
+      "fin": 39.52,
+      "texto": "Eso"
+    },
+    {
+      "inicio": 39.52,
+      "fin": 39.7,
+      "texto": "no"
+    },
+    {
+      "inicio": 39.7,
+      "fin": 39.88,
+      "texto": "es"
+    },
+    {
+      "inicio": 39.88,
+      "fin": 40.1,
+      "texto": "amor."
+    },
+    {
+      "inicio": 41.06,
+      "fin": 41.3,
+      "texto": "Eso"
+    },
+    {
+      "inicio": 41.3,
+      "fin": 41.46,
+      "texto": "es"
+    },
+    {
+      "inicio": 41.46,
+      "fin": 42.08,
+      "texto": "dependencia."
+    },
+    {
+      "inicio": 42.94,
+      "fin": 43.1,
+      "texto": "Y"
+    },
+    {
+      "inicio": 43.1,
+      "fin": 43.2,
+      "texto": "la"
+    },
+    {
+      "inicio": 43.2,
+      "fin": 43.8,
+      "texto": "dependencia"
+    },
+    {
+      "inicio": 43.8,
+      "fin": 44.0,
+      "texto": "no"
+    },
+    {
+      "inicio": 44.0,
+      "fin": 44.16,
+      "texto": "se"
+    },
+    {
+      "inicio": 44.16,
+      "fin": 44.42,
+      "texto": "cura"
+    },
+    {
+      "inicio": 44.42,
+      "fin": 44.6,
+      "texto": "con"
+    },
+    {
+      "inicio": 44.6,
+      "fin": 44.82,
+      "texto": "más"
+    },
+    {
+      "inicio": 44.82,
+      "fin": 45.14,
+      "texto": "llamadas."
+    },
+    {
+      "inicio": 46.08,
+      "fin": 46.38,
+      "texto": "Se"
+    },
+    {
+      "inicio": 46.38,
+      "fin": 46.66,
+      "texto": "cura"
+    },
+    {
+      "inicio": 46.66,
+      "fin": 46.8,
+      "texto": "con"
+    },
+    {
+      "inicio": 46.8,
+      "fin": 47.22,
+      "texto": "distancia."
+    },
+    {
+      "inicio": 48.14,
+      "fin": 48.34,
+      "texto": "La"
+    },
+    {
+      "inicio": 48.34,
+      "fin": 48.56,
+      "texto": "frase"
+    },
+    {
+      "inicio": 48.56,
+      "fin": 48.74,
+      "texto": "que"
+    },
+    {
+      "inicio": 48.74,
+      "fin": 48.86,
+      "texto": "lo"
+    },
+    {
+      "inicio": 48.86,
+      "fin": 49.16,
+      "texto": "cambia"
+    },
+    {
+      "inicio": 49.16,
+      "fin": 49.38,
+      "texto": "todo"
+    },
+    {
+      "inicio": 49.38,
+      "fin": 49.72,
+      "texto": "es,"
+    },
+    {
+      "inicio": 50.06,
+      "fin": 50.14,
+      "texto": "ya"
+    },
+    {
+      "inicio": 50.14,
+      "fin": 50.28,
+      "texto": "no"
+    },
+    {
+      "inicio": 50.28,
+      "fin": 50.4,
+      "texto": "te"
+    },
+    {
+      "inicio": 50.4,
+      "fin": 50.92,
+      "texto": "necesito."
+    },
+    {
+      "inicio": 51.74,
+      "fin": 51.98,
+      "texto": "No"
+    },
+    {
+      "inicio": 51.98,
+      "fin": 52.18,
+      "texto": "por"
+    },
+    {
+      "inicio": 52.18,
+      "fin": 52.68,
+      "texto": "orgullo."
+    },
+    {
+      "inicio": 53.28,
+      "fin": 53.64,
+      "texto": "Porque"
+    },
+    {
+      "inicio": 53.64,
+      "fin": 54.2,
+      "texto": "entendiste"
+    },
+    {
+      "inicio": 54.2,
+      "fin": 54.38,
+      "texto": "que"
+    },
+    {
+      "inicio": 54.38,
+      "fin": 54.76,
+      "texto": "mereces"
+    },
+    {
+      "inicio": 54.76,
+      "fin": 54.94,
+      "texto": "a"
+    },
+    {
+      "inicio": 54.94,
+      "fin": 55.18,
+      "texto": "alguien"
+    },
+    {
+      "inicio": 55.18,
+      "fin": 55.4,
+      "texto": "que"
+    },
+    {
+      "inicio": 55.4,
+      "fin": 55.56,
+      "texto": "no"
+    },
+    {
+      "inicio": 55.56,
+      "fin": 55.8,
+      "texto": "tenga"
+    },
+    {
+      "inicio": 55.8,
+      "fin": 55.96,
+      "texto": "que"
+    },
+    {
+      "inicio": 55.96,
+      "fin": 56.4,
+      "texto": "perderte"
+    },
+    {
+      "inicio": 56.4,
+      "fin": 56.64,
+      "texto": "para"
+    },
+    {
+      "inicio": 56.64,
+      "fin": 57.16,
+      "texto": "valorarte."
+    },
+    {
+      "inicio": 57.76,
+      "fin": 58.26,
+      "texto": "No"
+    },
+    {
+      "inicio": 58.26,
+      "fin": 58.74,
+      "texto": "rueges."
+    },
+    {
+      "inicio": 59.34,
+      "fin": 59.8,
+      "texto": "No"
+    },
+    {
+      "inicio": 59.8,
+      "fin": 60.3,
+      "texto": "insistas."
+    },
+    {
+      "inicio": 61.28,
+      "fin": 61.48,
+      "texto": "No"
+    },
+    {
+      "inicio": 61.48,
+      "fin": 61.64,
+      "texto": "te"
+    },
+    {
+      "inicio": 61.64,
+      "fin": 61.94,
+      "texto": "humilles."
+    },
+    {
+      "inicio": 63.04,
+      "fin": 63.16,
+      "texto": "El"
+    },
+    {
+      "inicio": 63.16,
+      "fin": 63.32,
+      "texto": "que"
+    },
+    {
+      "inicio": 63.32,
+      "fin": 63.44,
+      "texto": "se"
+    },
+    {
+      "inicio": 63.44,
+      "fin": 63.64,
+      "texto": "va,"
+    },
+    {
+      "inicio": 63.96,
+      "fin": 64.06,
+      "texto": "que"
+    },
+    {
+      "inicio": 64.06,
+      "fin": 64.2,
+      "texto": "se"
+    },
+    {
+      "inicio": 64.2,
+      "fin": 64.44,
+      "texto": "vaya."
+    },
+    {
+      "inicio": 65.34,
+      "fin": 65.5,
+      "texto": "Tú"
+    },
+    {
+      "inicio": 65.5,
+      "fin": 65.76,
+      "texto": "sigue"
+    },
+    {
+      "inicio": 65.76,
+      "fin": 66.24,
+      "texto": "creciendo."
+    },
+    {
+      "inicio": 67.18,
+      "fin": 67.66,
+      "texto": "Comparte"
+    },
+    {
+      "inicio": 67.66,
+      "fin": 67.9,
+      "texto": "esto"
+    },
+    {
+      "inicio": 67.9,
+      "fin": 68.14,
+      "texto": "con"
+    },
+    {
+      "inicio": 68.14,
+      "fin": 68.36,
+      "texto": "alguien"
+    },
+    {
+      "inicio": 68.36,
+      "fin": 68.58,
+      "texto": "que"
+    },
+    {
+      "inicio": 68.58,
+      "fin": 69.08,
+      "texto": "necesite"
+    },
+    {
+      "inicio": 69.08,
+      "fin": 69.48,
+      "texto": "soltar"
+    },
+    {
+      "inicio": 69.48,
+      "fin": 69.64,
+      "texto": "de"
+    },
+    {
+      "inicio": 69.64,
+      "fin": 69.82,
+      "texto": "una"
+    },
+    {
+      "inicio": 69.82,
+      "fin": 70.06,
+      "texto": "vez."
+    }
+  ],
+  "hashtags": [
+    "motivacion",
+    "motivacional",
+    "desarrollopersonal",
+    "viral",
+    "parati",
+    "amorpropio"
+  ],
+  "slug": "7699804340013354262"
+}

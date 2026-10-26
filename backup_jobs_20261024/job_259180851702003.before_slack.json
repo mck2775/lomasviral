@@ -1,0 +1,65 @@
+{
+    "name":  "tiktok_viral_pipeline",
+    "email_notifications":  {
+
+                            },
+    "webhook_notifications":  {
+
+                              },
+    "timeout_seconds":  0,
+    "max_concurrent_runs":  1,
+    "tasks":  [
+                  {
+                      "task_key":  "scrape_viral_videos",
+                      "run_if":  "ALL_SUCCESS",
+                      "notebook_task":  {
+                                            "notebook_path":  "/tiktok_pipeline/01_scrape_viral_videos",
+                                            "source":  "WORKSPACE"
+                                        },
+                      "timeout_seconds":  0,
+                      "email_notifications":  {
+
+                                              },
+                      "disabled":  false
+                  },
+                  {
+                      "task_key":  "download_video",
+                      "depends_on":  [
+                                         {
+                                             "task_key":  "scrape_viral_videos"
+                                         }
+                                     ],
+                      "run_if":  "ALL_SUCCESS",
+                      "notebook_task":  {
+                                            "notebook_path":  "/tiktok_pipeline/02_download_video",
+                                            "source":  "WORKSPACE"
+                                        },
+                      "timeout_seconds":  0,
+                      "email_notifications":  {
+
+                                              },
+                      "disabled":  false
+                  },
+                  {
+                      "task_key":  "upload_to_tiktok",
+                      "depends_on":  [
+                                         {
+                                             "task_key":  "download_video"
+                                         }
+                                     ],
+                      "run_if":  "ALL_SUCCESS",
+                      "notebook_task":  {
+                                            "notebook_path":  "/tiktok_pipeline/03_upload_to_tiktok",
+                                            "source":  "WORKSPACE"
+                                        },
+                      "timeout_seconds":  0,
+                      "email_notifications":  {
+
+                                              },
+                      "disabled":  false
+                  }
+              ],
+    "queue":  {
+                  "enabled":  true
+              }
+}

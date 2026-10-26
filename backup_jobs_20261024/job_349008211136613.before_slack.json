@@ -1,0 +1,82 @@
+{
+    "name":  "tiktok_download_own_video",
+    "email_notifications":  {
+                                "no_alert_for_skipped_runs":  false
+                            },
+    "webhook_notifications":  {
+
+                              },
+    "timeout_seconds":  0,
+    "max_concurrent_runs":  1,
+    "tasks":  [
+                  {
+                      "task_key":  "ingest_tiktok",
+                      "run_if":  "ALL_SUCCESS",
+                      "run_job_task":  {
+                                           "job_id":  584295967848266
+                                       },
+                      "timeout_seconds":  0,
+                      "email_notifications":  {
+
+                                              },
+                      "webhook_notifications":  {
+
+                                                },
+                      "disabled":  false
+                  },
+                  {
+                      "task_key":  "download_own_video",
+                      "depends_on":  [
+                                         {
+                                             "task_key":  "ingest_tiktok"
+                                         }
+                                     ],
+                      "run_if":  "ALL_SUCCESS",
+                      "notebook_task":  {
+                                            "notebook_path":  "/Workspace/Users/lopezechagarayjorge@gmail.com/tiktok_ingest/download_own_video",
+                                            "source":  "WORKSPACE"
+                                        },
+                      "timeout_seconds":  0,
+                      "email_notifications":  {
+
+                                              },
+                      "webhook_notifications":  {
+
+                                                },
+                      "environment_key":  "download_own_video_environment",
+                      "disabled":  false
+                  }
+              ],
+    "queue":  {
+                  "enabled":  true
+              },
+    "parameters":  [
+                       {
+                           "name":  "urls",
+                           "default":  ""
+                       },
+                       {
+                           "name":  "own_handles",
+                           "default":  "lomasviral"
+                       },
+                       {
+                           "name":  "output_dir",
+                           "default":  "/Volumes/tiktok/default/videos/own"
+                       }
+                   ],
+    "environments":  [
+                         {
+                             "environment_key":  "default",
+                             "spec":  {
+                                          "client":  "1"
+                                      }
+                         },
+                         {
+                             "environment_key":  "download_own_video_environment",
+                             "spec":  {
+                                          "environment_version":  "6"
+                                      }
+                         }
+                     ],
+    "performance_target":  "PERFORMANCE_OPTIMIZED"
+}

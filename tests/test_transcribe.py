@@ -58,3 +58,30 @@ def test_timestamp_no_produce_segundo_60():
 
 def test_duracion_desconocida_avisa_en_vez_de_desactivarse():
     assert transcribe.verificar_duracion(0.0, 12.0) is not None
+
+
+def _chunks_densos(n=100, desde=0.0, hasta=60.0):
+    paso = (hasta - desde) / n
+    return [{"inicio": desde + i * paso, "fin": desde + i * paso + paso * 0.8,
+             "texto": "palabra"} for i in range(n)]
+
+
+def test_voz_continua_con_pausas_naturales_no_avisa():
+    """Habla real: cada palabra dura menos que el hueco hasta la siguiente.
+
+    Sumar solo el tiempo hablado daba 24% de desviación en un audio correcto.
+    """
+    chunks = _chunks_densos()
+    assert transcribe.verificar_cobertura(60.0, chunks) is None
+
+
+def test_alucinacion_dispersa_avisa():
+    """Pocas palabras repartidas en 60 s: cobertura alta, densidad ínfima."""
+    chunks = [{"inicio": t, "fin": t + 0.3, "texto": "x"} for t in (1.0, 30.0, 59.0)]
+    assert transcribe.verificar_cobertura(60.0, chunks) is not None
+
+
+def test_silencio_final_avisa():
+    """El texto termina a los 20 s pero el audio dura 60: no cubre."""
+    chunks = _chunks_densos(n=40, desde=0.0, hasta=20.0)
+    assert transcribe.verificar_cobertura(60.0, chunks) is not None

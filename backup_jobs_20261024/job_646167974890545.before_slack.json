@@ -1,0 +1,39 @@
+{
+    "name":  "tiktok_guiones_60s_viral",
+    "email_notifications":  {
+
+                            },
+    "webhook_notifications":  {
+
+                              },
+    "timeout_seconds":  0,
+    "max_concurrent_runs":  1,
+    "tasks":  [
+                  {
+                      "task_key":  "guiones_60s",
+                      "run_if":  "ALL_SUCCESS",
+                      "notebook_task":  {
+                                            "notebook_path":  "/Users/lopezechagarayjorge@gmail.com/tiktok_ingest/guiones_60s_viral",
+                                            "base_parameters":  {
+                                                                    "hashtags":  "parati,viral,curiosidades",
+                                                                    "llm_model":  "deepseek/deepseek-v4-pro-0813",
+                                                                    "max_age_days":  "30",
+                                                                    "max_charge_usd":  "1.0",
+                                                                    "max_duration_sec":  "60",
+                                                                    "min_plays":  "10000",
+                                                                    "results_per_hashtag":  "10",
+                                                                    "top_n":  "10"
+                                                                },
+                                            "source":  "WORKSPACE"
+                                        },
+                      "timeout_seconds":  0,
+                      "email_notifications":  {
+
+                                              },
+                      "disabled":  false
+                  }
+              ],
+    "queue":  {
+                  "enabled":  true
+              }
+}

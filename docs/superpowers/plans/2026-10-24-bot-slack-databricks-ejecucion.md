@@ -337,3 +337,45 @@ Seguimiento de codigo no cubierto por el plan:
 - La tabla de logs `tiktok.gold.publicacion_log`
   (`docs/superpowers/specs/2026-10-25-log-publicacion-gold.md`), disenada y
   aprobada en forma, sin implementar.
+
+## Transporte de Slack: resuelto por la documentación (2026-10-25)
+
+La incógnita de si Slack puede alcanzar la app Databricks. La respuesta, según
+`docs.databricks.com/aws/en/dev-tools/databricks-apps/auth`:
+
+- «both users and service principals authenticate using standard OAuth 2.0
+  flows»
+- «Databricks prompts them to grant the app permission to act within each
+  requested scope»
+- «Databricks forwards the user's access token to the app» (`x-forwarded-access-token`)
+- El acceso programático se documenta solo como «token authentication».
+
+**Conclusión:** toda petición a una Databricks App pasa por un flujo OAuth 2.0
+del workspace. No hay acceso anónimo ni una opción de endpoints públicos, y la
+documentación no documenta ninguno. Slack envía POST sin credenciales de
+Databricks: el `url_verification` y todos los eventos recibirían un redirect o
+un 401 del proxy antes de llegar a Flask.
+
+**Decisión: Socket Mode.** La app abre una conexión WebSocket saliente
+autenticada con el app token de Slack. No necesita entrada HTTP, así que el
+proxy OAuth deja de importar. Consecuencias:
+- `slackbot/app.py` deja de ser un servidor Flask con dos rutas; pasa a un
+  consumidor de eventos.
+- La verificación de firma HMAC (`slackbot/firma.py`) ya no aplica: en Socket
+  Mode la autenticación es el app token. `firma.py` se conserva, pero deja de
+  usarse en el camino principal.
+- El paquete `slackbot/` y sus 112 tests siguen valiendo: `interpretar`,
+  `validar`, `acciones`, `slack` y `nombres` no dependen del transporte.
+  Lo que se tira es `config.py` (lectura de secretos por scope sigue valiendo),
+  la capa de rutas y `app.yaml`.
+- Cualquier reconstrucción tiene que mantener la idempotencia del botón: en
+  Socket Mode llegan las interacciones por el mismo socket, y el registro
+  `usados` sigue siendo necesario.
+
+**Dónde corre (decidido 2026-10-25):** Databricks App. El proceso abre el
+WebSocket saliente desde dentro de la app, así que el proxy OAuth no estorba
+porque la app no recibe entrada HTTP. Reutiliza el despliegue ya documentado
+y el service principal ya tiene permisos sobre el job y el scope de secretos.
+Coste aceptado: si la app se reinicia o se duerme, el socket cae y toca
+reconectar; por eso el consumidor debe reconectar con espera creciente.
+Plan de ejecución: `docs/superpowers/plans/2026-10-25-bot-slack-socket-mode.md`.

@@ -9,3 +9,22 @@ voz/*.mp3
 voz/*.mp4
 broll/
 build_tmp/
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.env
+
+# System
+Thumbs.db
+.DS_Store
+
+# Logs & temp
+*.log
+.tmp_runs/
+*.tmp
+out_gen.json
+out_pub.json
+
+# IDE
+.vscode/

@@ -1,0 +1,44 @@
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: TikTok,Arial,76,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,1,0,0,0,100,100,0,0,1,5,2,2,50,50,500,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.00,0:00:01.20,TikTok,,0,0,0,,Dios te está viendo
+Dialogue: 0,0:00:01.20,0:00:02.76,TikTok,,0,0,0,,y se está riendo.
+Dialogue: 0,0:00:03.26,0:00:04.28,TikTok,,0,0,0,,No, en serio.
+Dialogue: 0,0:00:05.12,0:00:05.84,TikTok,,0,0,0,,Tiene un mensaje
+Dialogue: 0,0:00:05.84,0:00:06.62,TikTok,,0,0,0,,para ti y no
+Dialogue: 0,0:00:06.62,0:00:07.94,TikTok,,0,0,0,,es el que esperas.
+Dialogue: 0,0:00:08.50,0:00:09.34,TikTok,,0,0,0,,Dice que dejes de
+Dialogue: 0,0:00:09.34,0:00:10.02,TikTok,,0,0,0,,preocuparte por
+Dialogue: 0,0:00:10.02,0:00:10.64,TikTok,,0,0,0,,tonterías.
+Dialogue: 0,0:00:11.48,0:00:12.22,TikTok,,0,0,0,,Que el sol sale
+Dialogue: 0,0:00:12.22,0:00:12.62,TikTok,,0,0,0,,igual,
+Dialogue: 0,0:00:12.92,0:00:13.62,TikTok,,0,0,0,,que el agua corre
+Dialogue: 0,0:00:13.62,0:00:14.64,TikTok,,0,0,0,,igual y que tú
+Dialogue: 0,0:00:14.64,0:00:15.42,TikTok,,0,0,0,,llevas tres días
+Dialogue: 0,0:00:15.42,0:00:16.60,TikTok,,0,0,0,,enojado por algo que
+Dialogue: 0,0:00:16.60,0:00:17.62,TikTok,,0,0,0,,nadie recuerda.
+Dialogue: 0,0:00:18.16,0:00:18.78,TikTok,,0,0,0,,Pero espera.
+Dialogue: 0,0:00:19.74,0:00:20.66,TikTok,,0,0,0,,Dice que el paraíso
+Dialogue: 0,0:00:20.66,0:00:21.32,TikTok,,0,0,0,,no es un lugar
+Dialogue: 0,0:00:21.32,0:00:22.40,TikTok,,0,0,0,,al que llegas.
+Dialogue: 0,0:00:22.86,0:00:23.66,TikTok,,0,0,0,,Es el momento en
+Dialogue: 0,0:00:23.66,0:00:24.62,TikTok,,0,0,0,,que sueltas eso que
+Dialogue: 0,0:00:24.62,0:00:25.42,TikTok,,0,0,0,,cargas y decides
+Dialogue: 0,0:00:25.42,0:00:26.70,TikTok,,0,0,0,,respirar.
+Dialogue: 0,0:00:27.00,0:00:27.86,TikTok,,0,0,0,,Así que cierra los
+Dialogue: 0,0:00:27.86,0:00:28.20,TikTok,,0,0,0,,ojos.
+Dialogue: 0,0:00:29.10,0:00:29.88,TikTok,,0,0,0,,Respira.
+Dialogue: 0,0:00:30.52,0:00:31.60,TikTok,,0,0,0,,Y déjalo ir.
+Dialogue: 0,0:00:32.36,0:00:33.12,TikTok,,0,0,0,,Comparte esto con
+Dialogue: 0,0:00:33.12,0:00:33.82,TikTok,,0,0,0,,quien necesite
+Dialogue: 0,0:00:33.82,0:00:34.58,TikTok,,0,0,0,,escucharlo hoy.
