@@ -1,0 +1,112 @@
+# Databricks notebook source
+# MAGIC %md
+# MAGIC # Muse Image — assets a demanda
+# MAGIC
+# MAGIC Genera imágenes con `meta/muse-image` (OpenRouter, $0.01 por imagen) y las
+# MAGIC deja en el volumen, con una fila por imagen en `tiktok.gold.muse_assets`.
+# MAGIC
+# MAGIC Es una herramienta **a demanda**, no parte del job diario: sirve para
+# MAGIC probar si el estilo de Muse convive con el vector plano del canal y, si
+# MAGIC convence, para producir assets. No toca `tiktok_produccion_diaria`.
+# MAGIC
+# MAGIC Los prompts se pasan separados por `|`. El widget `max_imagenes` es un
+# MAGIC tope duro: si `prompts × n` lo supera, el notebook sale sin llamar a la
+# MAGIC API (nunca se gasta a ciegas).
+
+# COMMAND ----------
+
+import sys
+from datetime import date
+from pathlib import Path
+
+dbutils.widgets.text("prompts", "", "Prompts separados por |")
+dbutils.widgets.text("aspect_ratio", "9:16", "Aspect ratio")
+dbutils.widgets.text("n", "1", "Imágenes por prompt")
+dbutils.widgets.text("output_format", "jpg", "Formato (jpg/png/webp)")
+dbutils.widgets.text("prefijo", "sonda", "Prefijo del archivo")
+dbutils.widgets.text("max_imagenes", "8", "Tope duro de imágenes por corrida")
+
+LIB = "/Volumes/tiktok/default/videos/lib"
+ASSETS_DIR = "/Volumes/tiktok/default/videos/assets_muse"
+TABLA = "tiktok.gold.muse_assets"
+
+sys.path.insert(0, LIB)
+from scripts.util import muse_imagen  # noqa: E402
+
+print("Librería importada desde", LIB)
+
+# COMMAND ----------
+
+prompts = [p.strip() for p in dbutils.widgets.get("prompts").split("|")]
+prompts = [p for p in prompts if p]  # se descartan los vacíos
+aspect_ratio = dbutils.widgets.get("aspect_ratio").strip() or "9:16"
+n = int(dbutils.widgets.get("n").strip() or "1")
+output_format = dbutils.widgets.get("output_format").strip() or "jpg"
+prefijo = dbutils.widgets.get("prefijo").strip() or "sonda"
+max_imagenes = int(dbutils.widgets.get("max_imagenes").strip() or "8")
+
+if not prompts:
+    raise ValueError("El widget 'prompts' está vacío: no hay nada que generar.")
+
+pedidas = len(prompts) * n
+if pedidas > max_imagenes:
+    print(f"⚠️  Se pidieron {pedidas} imágenes y el tope es {max_imagenes}. "
+          "No se llama a la API. Sube 'max_imagenes' si de verdad las quieres.")
+    dbutils.notebook.exit("tope_excedido")
+
+print(f"Se generarán hasta {pedidas} imágenes en {aspect_ratio} ({output_format}).")
+print(f"Costo estimado: ${pedidas * muse_imagen.COSTO_POR_IMAGEN:.2f}")
+
+# COMMAND ----------
+
+cliente = muse_imagen.crear_cliente(dbutils)
+
+hoy = date.today().isoformat()
+destino = Path(ASSETS_DIR) / hoy
+destino.mkdir(parents=True, exist_ok=True)
+
+try:
+    run_id = dbutils.notebook.entry_point.getDbutils().notebook().getContext().currentRunId().toString()
+except Exception:
+    run_id = "desconocido"
+
+filas = []
+generadas = 0
+costo_total = 0.0
+
+for prompt in prompts:
+    try:
+        imagenes = muse_imagen.generar(cliente, prompt, aspect_ratio, n, output_format)
+    except Exception as exc:
+        # Un prompt bloqueado (p. ej. content_policy_violation) no tumba el lote.
+        print(f"  ✗ falló «{prompt[:60]}»: {type(exc).__name__}: {exc}")
+        continue
+
+    for i, imagen in enumerate(imagenes):
+        ruta = destino / f"{prefijo}_{generadas + i:02d}.{output_format}"
+        ruta.write_bytes(imagen["bytes"])
+        filas.append({
+            "fecha": hoy,
+            "prompt": prompt,
+            "aspect_ratio": aspect_ratio,
+            "ruta": str(ruta),
+            "bytes": len(imagen["bytes"]),
+            "costo_usd": float(imagen["costo_usd"]),
+            "modelo": muse_imagen.MODELO,
+            "run_id": run_id,
+        })
+        costo_total += float(imagen["costo_usd"])
+    generadas += len(imagenes)
+
+print(f"✓ {generadas} imágenes en {destino}")
+
+# COMMAND ----------
+
+if filas:
+    df = spark.createDataFrame(filas)
+    df.write.mode("append").saveAsTable(TABLA)
+    print(f"✓ {len(filas)} filas en {TABLA}")
+else:
+    print("Sin filas que registrar.")
+
+print(f"Resumen: {pedidas} pedidas, {generadas} generadas, costo ${costo_total:.2f}")
