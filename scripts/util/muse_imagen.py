@@ -35,6 +35,28 @@ REINTENTOS = 3
 ESPERA_BASE = 4.0
 TIMEOUT = 300
 
+# OpenRouter rechaza cualquier otra cosa con HTTP 400 `invalid_value`. En
+# particular NO acepta "jpg": hay que mandar "jpeg".
+FORMATOS_VALIDOS = ("png", "jpeg", "webp", "svg", "gif")
+ALIAS_FORMATO = {"jpg": "jpeg"}
+
+
+def _normalizar_formato(formato: str) -> str:
+    """Traduce 'jpg' a 'jpeg' y rechaza lo que la API no admite.
+
+    Se hace aquí y no en la API porque "jpg" es lo natural de escribir y el 400
+    de OpenRouter no dice cómo arreglarlo. Un formato inválido no debe gastar
+    una llamada.
+    """
+    limpio = (formato or "").strip().lower()
+    limpio = ALIAS_FORMATO.get(limpio, limpio)
+    if limpio not in FORMATOS_VALIDOS:
+        raise ValueError(
+            f"output_format inválido: {formato!r}. Válidos: "
+            f"{', '.join(FORMATOS_VALIDOS)} (y 'jpg' como alias de 'jpeg')."
+        )
+    return limpio
+
 
 class ClienteMuse:
     """Cliente mínimo: guarda la clave y expone `generar`. Nunca la imprime."""
@@ -43,7 +65,7 @@ class ClienteMuse:
         self._clave = clave
 
     def generar(self, prompt: str, aspect_ratio: str = "9:16", n: int = 1,
-                output_format: str = "jpg") -> list[dict]:
+                output_format: str = "jpeg") -> list[dict]:
         return generar(self, prompt, aspect_ratio, n, output_format)
 
 
@@ -86,20 +108,22 @@ def _bytes_de_entrada(entrada: dict) -> bytes:
 
 
 def generar(cliente, prompt: str, aspect_ratio: str = "9:16", n: int = 1,
-            output_format: str = "jpg") -> list[dict]:
+            output_format: str = "jpeg") -> list[dict]:
     """Pide `n` imágenes a Muse Image y devuelve las que llegaron de verdad.
 
     Devuelve una lista con una entrada por imagen **realmente generada**
     (`{"bytes": bytes, "costo_usd": float}`). El proveedor puede devolver menos
     de las pedidas, así que el llamador no debe asumir `n`.
 
-    Lanza `ValueError` si el prompt viene vacío (no gasta una llamada) y
-    `RuntimeError` en los fallos irrecuperables (401, 402, HTTP 4xx).
+    Lanza `ValueError` si el prompt viene vacío o el formato no es válido (no
+    gasta una llamada) y `RuntimeError` en los fallos irrecuperables (401, 402,
+    HTTP 4xx).
     """
     if cliente is None:
         raise RuntimeError("Cliente Muse no disponible (crear_cliente devolvió None)")
     if not (prompt or "").strip():
         raise ValueError("El prompt está vacío: no se gasta una llamada a la API.")
+    output_format = _normalizar_formato(output_format)
 
     cuerpo = {
         "model": MODELO,

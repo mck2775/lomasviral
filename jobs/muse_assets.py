@@ -22,7 +22,7 @@ from pathlib import Path
 dbutils.widgets.text("prompts", "", "Prompts separados por |")
 dbutils.widgets.text("aspect_ratio", "9:16", "Aspect ratio")
 dbutils.widgets.text("n", "1", "Imágenes por prompt")
-dbutils.widgets.text("output_format", "jpg", "Formato (jpg/png/webp)")
+dbutils.widgets.text("output_format", "jpeg", "Formato (jpeg/png/webp)")
 dbutils.widgets.text("prefijo", "sonda", "Prefijo del archivo")
 dbutils.widgets.text("max_imagenes", "8", "Tope duro de imágenes por corrida")
 
@@ -44,7 +44,7 @@ prompts = [p.strip() for p in dbutils.widgets.get("prompts").split("|")]
 prompts = [p for p in prompts if p]  # se descartan los vacíos
 aspect_ratio = dbutils.widgets.get("aspect_ratio").strip() or "9:16"
 n = int(dbutils.widgets.get("n").strip() or "1")
-output_format = dbutils.widgets.get("output_format").strip() or "jpg"
+output_format = dbutils.widgets.get("output_format").strip() or "jpeg"
 prefijo = dbutils.widgets.get("prefijo").strip() or "sonda"
 max_imagenes = int(dbutils.widgets.get("max_imagenes").strip() or "8")
 

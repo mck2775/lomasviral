@@ -99,3 +99,22 @@ def test_usa_el_costo_del_usage_si_viene(monkeypatch):
         _Resp(200, {"data": [{"b64_json": b64}], "usage": {"cost": 0.011}}),
     ])
     assert muse_imagen.generar(cliente, "playa")[0]["costo_usd"] == 0.011
+
+
+def test_normaliza_jpg_a_jpeg(monkeypatch):
+    """OpenRouter no acepta 'jpg': solo png/jpeg/webp/svg/gif.
+
+    Como 'jpg' es lo natural de escribir, se traduce en vez de fallar con un 400.
+    """
+    import base64
+    b64 = base64.b64encode(b"Z").decode()
+    cliente, llamadas = _cliente(monkeypatch, [_Resp(200, {"data": [{"b64_json": b64}]})])
+    muse_imagen.generar(cliente, "playa", output_format="jpg")
+    assert llamadas[0]["json"]["output_format"] == "jpeg"
+
+
+def test_formato_invalido_no_gasta_llamada(monkeypatch):
+    cliente, llamadas = _cliente(monkeypatch, [])
+    with pytest.raises(ValueError):
+        muse_imagen.generar(cliente, "playa", output_format="bmp")
+    assert llamadas == []
