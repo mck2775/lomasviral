@@ -31,7 +31,10 @@ ASSETS_DIR = "/Volumes/tiktok/default/videos/assets_muse"
 TABLA = "tiktok.gold.muse_assets"
 
 sys.path.insert(0, LIB)
-from scripts.util import muse_imagen  # noqa: E402
+# El volumen usa layout PLANO: el módulo está en `lib/scripts/muse_imagen.py`,
+# no en `lib/scripts/util/`. Importarlo como `scripts.util.muse_imagen` falla
+# desplegado con `ModuleNotFoundError: No module named 'scripts.util'`.
+from scripts import muse_imagen  # noqa: E402
 
 print("Librería importada desde", LIB)
 
