@@ -58,21 +58,40 @@ def _normalizar_formato(formato: str) -> str:
     return limpio
 
 
-def marca_de_run(run_id: str, ahora: str | None = None) -> str:
-    """Identificador único por corrida, para nombrar los archivos.
+def marca_de_ejecucion(ahora: str | None = None) -> str:
+    """Marca única por EJECUCIÓN, para nombrar los archivos.
 
     Existe porque el nombre `{prefijo}_{indice}` NO era único: dos corridas del
     mismo día con el mismo prefijo escribían en las mismas rutas, la segunda
     sobrescribía los archivos de la primera, y la tabla quedaba con dos filas
     apuntando a la misma ruta y a prompts distintos — el registro durable
-    describía mal el artefacto. Con el run_id en el nombre, no hay colisión.
+    describía mal el artefacto.
 
-    Si no hay run_id usable (p. ej. la API de runs falló), cae al reloj.
+    Es deliberadamente independiente del `run_id`: Databricks reintenta una
+    tarea fallida re-ejecutando el notebook, y dos intentos comparten run_id,
+    así que usarlo como marca volvería a colisionar. El reloj, no.
     """
-    limpio = (run_id or "").strip()
-    if limpio and limpio.lower() != "desconocido":
-        return limpio
-    return ahora or time.strftime("%H%M%S")
+    return ahora or time.strftime("%Y%m%d_%H%M%S")
+
+
+def resolver_run_id(fuentes: list) -> str:
+    """Primer valor usable de una lista de funciones; `desconocido` si no hay.
+
+    Se prueban varias fuentes porque `currentRunId()` no existe en serverless:
+    si solo se consultara esa, la columna `run_id` de la tabla quedaría en
+    `desconocido` y las filas no se podrían ligar a la corrida que las produjo
+    — justo lo que hace falta para auditar el gasto. Cada fuente se llama
+    dentro de un `try`: que una no exista no debe impedir probar la siguiente.
+    """
+    for fuente in fuentes or []:
+        try:
+            valor = fuente()
+        except Exception:
+            continue
+        texto = str(valor).strip() if valor is not None else ""
+        if texto and texto.lower() not in ("none", "null", "desconocido"):
+            return texto
+    return "desconocido"
 
 
 def nombre_archivo(prefijo: str, marca: str, indice: int, ext: str) -> str:

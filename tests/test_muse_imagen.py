@@ -120,13 +120,35 @@ def test_formato_invalido_no_gasta_llamada(monkeypatch):
     assert llamadas == []
 
 
-def test_marca_usa_el_run_id():
-    assert muse_imagen.marca_de_run("991310204301096") == "991310204301096"
+def test_marca_de_ejecucion_no_depende_del_run_id():
+    """La marca nombra archivos: debe ser única por ejecución pase lo que pase.
+
+    Antes dependía del run_id, así que si el run_id no estaba disponible caía al
+    reloj, y si SÍ estaba, dos intentos de la misma corrida (Databricks reintenta)
+    habrían escrito en los mismos archivos. Se separa: run_id para auditar,
+    marca para nombrar.
+    """
+    assert muse_imagen.marca_de_ejecucion("20261206_161500") == "20261206_161500"
+    a = muse_imagen.marca_de_ejecucion()
+    assert a and isinstance(a, str)
 
 
-def test_marca_cae_al_reloj_si_no_hay_run():
-    assert muse_imagen.marca_de_run("desconocido", ahora="161500") == "161500"
-    assert muse_imagen.marca_de_run("", ahora="161500") == "161500"
+def test_resolver_run_id_toma_la_primera_fuente_util():
+    fuentes = [lambda: "", lambda: "   ", lambda: "991310204301096", lambda: "otra"]
+    assert muse_imagen.resolver_run_id(fuentes) == "991310204301096"
+
+
+def test_resolver_run_id_ignora_las_que_fallan():
+    def explota():
+        raise RuntimeError("currentRunId no existe en serverless")
+
+    fuentes = [explota, lambda: "555", lambda: "666"]
+    assert muse_imagen.resolver_run_id(fuentes) == "555"
+
+
+def test_resolver_run_id_sin_ninguna_fuente():
+    assert muse_imagen.resolver_run_id([]) == "desconocido"
+    assert muse_imagen.resolver_run_id([lambda: None, lambda: ""]) == "desconocido"
 
 
 def test_nombre_archivo_no_colisiona_entre_corridas():

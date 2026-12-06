@@ -21,6 +21,7 @@
 
 # COMMAND ----------
 
+import json
 import sys
 from datetime import date
 from pathlib import Path
@@ -74,12 +75,31 @@ hoy = date.today().isoformat()
 destino = Path(ASSETS_DIR) / hoy
 destino.mkdir(parents=True, exist_ok=True)
 
-try:
-    run_id = dbutils.notebook.entry_point.getDbutils().notebook().getContext().currentRunId().toString()
-except Exception:
-    run_id = "desconocido"
+# El run_id sirve para AUDITAR el gasto (columna de la tabla).
+#
+# HONESTIDAD SOBRE ESTE CAMPO: en el serverless de este workspace el notebook
+# NO puede ver su propio run id. Se probaron, todas sin éxito (2026-12-06):
+#   - currentRunId().get() / .toString()      -> no existe el método
+#   - el JSON del contexto (jobRunId/runId)  -> no trae la clave
+#   - spark.conf spark.databricks.job.runId, jobId,
+#     clusterUsageTags.jobId / jobRunId      -> no están definidas
+#   - DATABRICKS_JOB_RUN_ID / DATABRICKS_RUN_ID  -> no existen
+# La columna queda en "desconocido" y NO es un fallo del notebook.
+#
+# Lo que sí da trazabilidad es la MARCA: va en el nombre del archivo
+# (`<prefijo>_<AAAAMMDD_HHMMSS>_NN.ext`), es única por ejecución y está en la
+# columna `ruta`. Para ligar una fila a una ejecución, usar la ruta.
+run_id = muse_imagen.resolver_run_id([
+    lambda: json.loads(
+        dbutils.notebook.entry_point.getDbutils().notebook().getContext().toJson()
+    ).get("jobRunId"),
+    lambda: dbutils.notebook.entry_point.getDbutils().notebook().getContext().currentRunId().get(),
+    lambda: spark.conf.get("spark.databricks.job.runId"),
+])
 
-marca = muse_imagen.marca_de_run(run_id)
+# La marca nombra los archivos y es independiente del run_id: dos intentos de la
+# misma corrida (Databricks reintenta) comparten run_id y colisionarían.
+marca = muse_imagen.marca_de_ejecucion()
 
 filas = []
 generadas = 0
