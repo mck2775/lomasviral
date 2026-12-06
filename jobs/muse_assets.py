@@ -12,6 +12,12 @@
 # MAGIC Los prompts se pasan separados por `|`. El widget `max_imagenes` es un
 # MAGIC tope duro: si `prompts × n` lo supera, el notebook sale sin llamar a la
 # MAGIC API (nunca se gasta a ciegas).
+# MAGIC
+# MAGIC ⚠️ **Mira la tabla, no el estado del run.** Si la API rechaza todos los
+# MAGIC prompts, el run sale en VERDE a propósito: lanzar una excepción haría que
+# MAGIC Databricks reintentara la tarea, re-ejecutara el notebook y **volviera a
+# MAGIC cobrar** las imágenes (verificado: la tarea se reintenta y `max_retries: 0`
+# MAGIC no lo evita). La señal fiable son las filas con `estado='error'`.
 
 # COMMAND ----------
 
@@ -73,6 +79,8 @@ try:
 except Exception:
     run_id = "desconocido"
 
+marca = muse_imagen.marca_de_run(run_id)
+
 filas = []
 generadas = 0
 costo_total = 0.0
@@ -95,7 +103,12 @@ for prompt in prompts:
         continue
 
     for i, imagen in enumerate(imagenes):
-        ruta = destino / f"{prefijo}_{generadas + i:02d}.{output_format}"
+        # La marca (el run_id) va en el nombre para que dos corridas del mismo
+        # día con el mismo prefijo NO se sobrescriban: sin ella, la segunda
+        # pisaba los archivos de la primera y la tabla quedaba con dos filas
+        # apuntando a la misma ruta y a prompts distintos.
+        nombre = muse_imagen.nombre_archivo(prefijo, marca, generadas + i, output_format)
+        ruta = destino / nombre
         ruta.write_bytes(imagen["bytes"])
         filas.append({
             "fecha": hoy, "prompt": prompt, "aspect_ratio": aspect_ratio,
@@ -119,3 +132,21 @@ else:
     print("Sin filas que registrar.")
 
 print(f"Resumen: {pedidas} pedidas, {generadas} generadas, costo ${costo_total:.2f}")
+
+# COMMAND ----------
+
+# NO se lanza excepción cuando no se generó nada, a propósito.
+#
+# Se probó a lanzarla para que el run quedara en rojo, y es peor: Databricks
+# REINTENTA la tarea fallida (verificado: intentos 0 y 1, y `max_retries: 0` en
+# la tarea NO lo evita), así que el notebook se ejecuta entero otra vez,
+# regenera las imágenes y las VUELVE A COBRAR. Un estado de run engañoso es
+# menos grave que gastar dos veces.
+#
+# La señal fiable NO es el estado del run: son las filas de la tabla. Si hay
+# filas con estado='error', mira la columna `error`. Misma lección que
+# `subir_cola`, que reportaba SUCCESS mientras TikTok rechazaba todo.
+if pedidas > 0 and generadas == 0:
+    print(f"⚠️  Se pidieron {pedidas} imágenes y no se generó NINGUNA. "
+          f"El run sale en verde a propósito (un fallo se reintentaría y volvería a cobrar). "
+          f"Motivos en {TABLA}, columnas estado/error.")

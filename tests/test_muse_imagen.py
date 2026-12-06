@@ -118,3 +118,26 @@ def test_formato_invalido_no_gasta_llamada(monkeypatch):
     with pytest.raises(ValueError):
         muse_imagen.generar(cliente, "playa", output_format="bmp")
     assert llamadas == []
+
+
+def test_marca_usa_el_run_id():
+    assert muse_imagen.marca_de_run("991310204301096") == "991310204301096"
+
+
+def test_marca_cae_al_reloj_si_no_hay_run():
+    assert muse_imagen.marca_de_run("desconocido", ahora="161500") == "161500"
+    assert muse_imagen.marca_de_run("", ahora="161500") == "161500"
+
+
+def test_nombre_archivo_no_colisiona_entre_corridas():
+    """Dos corridas del mismo día con el mismo prefijo deben dar rutas distintas.
+
+    Antes el nombre era `{prefijo}_{indice}.{ext}`: la segunda corrida
+    sobrescribía los archivos de la primera y la tabla quedaba con dos filas
+    apuntando a la misma ruta y a prompts distintos.
+    """
+    a = muse_imagen.nombre_archivo("sonda", "111", 0, "jpeg")
+    b = muse_imagen.nombre_archivo("sonda", "222", 0, "jpeg")
+    assert a != b
+    assert a == "sonda_111_00.jpeg"
+    assert muse_imagen.nombre_archivo("sonda", "111", 2, "jpeg") == "sonda_111_02.jpeg"
