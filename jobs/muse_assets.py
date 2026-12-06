@@ -81,22 +81,28 @@ for prompt in prompts:
     try:
         imagenes = muse_imagen.generar(cliente, prompt, aspect_ratio, n, output_format)
     except Exception as exc:
-        # Un prompt bloqueado (p. ej. content_policy_violation) no tumba el lote.
-        print(f"  ✗ falló «{prompt[:60]}»: {type(exc).__name__}: {exc}")
+        # Un prompt bloqueado (p. ej. content_policy_violation) no tumba el lote,
+        # pero SÍ se registra: en este workspace los logs no se materializan, y un
+        # fallo tragado es invisible (la trampa de `subir_cola`).
+        error = f"{type(exc).__name__}: {exc}"
+        print(f"  ✗ falló «{prompt[:60]}»: {error}")
+        filas.append({
+            "fecha": hoy, "prompt": prompt, "aspect_ratio": aspect_ratio,
+            "ruta": "", "bytes": 0, "costo_usd": 0.0,
+            "modelo": muse_imagen.MODELO, "run_id": run_id,
+            "estado": "error", "error": error[:1000],
+        })
         continue
 
     for i, imagen in enumerate(imagenes):
         ruta = destino / f"{prefijo}_{generadas + i:02d}.{output_format}"
         ruta.write_bytes(imagen["bytes"])
         filas.append({
-            "fecha": hoy,
-            "prompt": prompt,
-            "aspect_ratio": aspect_ratio,
-            "ruta": str(ruta),
-            "bytes": len(imagen["bytes"]),
+            "fecha": hoy, "prompt": prompt, "aspect_ratio": aspect_ratio,
+            "ruta": str(ruta), "bytes": len(imagen["bytes"]),
             "costo_usd": float(imagen["costo_usd"]),
-            "modelo": muse_imagen.MODELO,
-            "run_id": run_id,
+            "modelo": muse_imagen.MODELO, "run_id": run_id,
+            "estado": "ok", "error": "",
         })
         costo_total += float(imagen["costo_usd"])
     generadas += len(imagenes)
@@ -108,7 +114,7 @@ print(f"✓ {generadas} imágenes en {destino}")
 if filas:
     df = spark.createDataFrame(filas)
     df.write.mode("append").saveAsTable(TABLA)
-    print(f"✓ {len(filas)} filas en {TABLA}")
+    print(f"✓ {len(filas)} filas en {TABLA} ({generadas} imágenes)")
 else:
     print("Sin filas que registrar.")
 
