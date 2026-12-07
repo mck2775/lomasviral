@@ -28,3 +28,7 @@ out_pub.json
 
 # IDE
 .vscode/
+
+# Node / Remotion: el binario de chrome-headless-shell pasa de 100 MB y GitHub
+# rechaza el push. Ademas son artefactos de build, no codigo.
+node_modules/
