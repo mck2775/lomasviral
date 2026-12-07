@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from scripts import titulos
 
 
@@ -14,21 +16,33 @@ GUION = {
 }
 
 
+@pytest.fixture(autouse=True)
+def _pedir_json_al_fake(monkeypatch):
+    """`titulos.elegir` llama al `pedir_json` DEL MÓDULO, no a un método del
+    cliente: `llm.pedir_json(cliente, ...)`. Se redirige al cliente para que el
+    fake de cada test siga mandando, sin tocar la red ni la clave.
+
+    Es lo que cambió al migrar a OpenRouter: antes `elegir` usaba
+    `cliente.messages.create(...)` y el fake imitaba eso; ahora la interfaz es
+    `pedir_json`, así que el fake imita esa.
+    """
+    monkeypatch.setattr(
+        titulos.llm, "pedir_json",
+        lambda cliente, *args, **kwargs: cliente.pedir_json(*args, **kwargs),
+    )
+
+
 class LLM_Falso:
-    """Devuelve respuestas prefijadas; si se acaban, repite la última."""
+    """Imita `llm.pedir_json`: respuestas prefijadas; si se acaban, repite la última."""
 
     def __init__(self, respuestas):
         self.respuestas = list(respuestas)
         self.llamadas = 0
-        self.chat = self
-        self.completions = self
 
-    def create(self, **kwargs):
+    def pedir_json(self, modelo, sistema, usuario, esquema, max_tokens=8000):
         self.llamadas += 1
         idx = min(self.llamadas - 1, len(self.respuestas) - 1)
-        contenido = json.dumps({"titulos": self.respuestas[idx]})
-        mensaje = type("M", (), {"content": contenido})
-        return type("R", (), {"choices": [type("C", (), {"message": mensaje})]})
+        return {"titulos": self.respuestas[idx]}
 
 
 def test_normalizar_quita_placeholder_de_rango():
@@ -98,10 +112,9 @@ def test_elegir_desambigua_si_todo_el_guion_esta_usado():
 
 def test_elegir_aguanta_respuesta_no_parseable():
     class LLM_Roto(LLM_Falso):
-        def create(self, **kwargs):
+        def pedir_json(self, *args, **kwargs):
             self.llamadas += 1
-            mensaje = type("M", (), {"content": "no es json"})
-            return type("R", (), {"choices": [type("C", (), {"message": mensaje})]})
+            raise json.JSONDecodeError("no es json", "", 0)
 
     elegido = titulos.elegir(LLM_Roto([[]]), "modelo", GUION)
     assert elegido == "¿Controlas lo incontrolable?"
